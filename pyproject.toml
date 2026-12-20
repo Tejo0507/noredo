@@ -30,7 +30,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]
 noredo = "noredo.__main__:main"
@@ -46,6 +46,12 @@ include = ["src/noredo", "README.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+files = ["src/noredo"]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
 
 [tool.ruff]
 line-length = 120
