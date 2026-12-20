@@ -2,26 +2,54 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
 
 _local = threading.local()
-_homes: dict[tuple[str, str, str], Path] = {}
+_homes: dict[tuple[str, str, str, str], Path] = {}
+
+PROJECT_MARKERS = (".git", ".hg", "pyproject.toml", "setup.cfg", "setup.py")
+
+
+def _main_file() -> str:
+    main = sys.modules.get("__main__")
+    file = getattr(main, "__file__", None)
+    if not file:
+        return ""
+    from ._fingerprint import is_user_file
+
+    return os.path.abspath(file) if is_user_file(file) else ""
+
+
+def project_root(start: Path) -> Path:
+    for folder in (start, *start.parents):
+        if any((folder / marker).exists() for marker in PROJECT_MARKERS):
+            return folder
+    return start
+
+
+def _default_home() -> Path:
+    main = _main_file()
+    start = Path(main).parent if main else Path.cwd()
+    return project_root(start.resolve()) / ".noredo"
 
 
 def home(directory: str | os.PathLike[str] | None = None) -> Path:
     env = os.environ.get("NOREDO_DIR", "")
-    memo_key = (os.fspath(directory) if directory else "", env, os.getcwd())
+    memo_key = (os.fspath(directory) if directory else "", env, os.getcwd(), _main_file())
     root = _homes.get(memo_key)
     if root is None or not root.exists():
-        root = Path(directory or env or ".noredo").resolve()
+        root = Path(directory).resolve() if directory else Path(env).resolve() if env else _default_home()
         if not root.exists():
             root.mkdir(parents=True, exist_ok=True)
             (root / ".gitignore").write_text("*\n", encoding="utf-8")
         _homes[memo_key] = root
     return root
 
+
+SCHEMA_VERSION = 1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -47,22 +75,40 @@ CREATE TABLE IF NOT EXISTS cache (
 
 def connect(directory: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     path = home(directory) / "noredo.sqlite3"
-    conns = getattr(_local, "conns", None)
-    if conns is None:
-        conns = _local.conns = {}
+    pid = os.getpid()
+    if getattr(_local, "pid", None) != pid:
+        _local.pid = pid
+        _local.conns = {}
+    conns: dict[Path, sqlite3.Connection] = _local.conns
     conn = conns.get(path)
     if conn is None:
-        conn = sqlite3.connect(path, timeout=30, isolation_level=None)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        conn.executescript(_SCHEMA)
+        conn = _open(path)
         conns[path] = conn
     return conn
 
 
-def close_all() -> None:
-    for conn in getattr(_local, "conns", {}).values():
+def _open(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA busy_timeout=60000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
         conn.close()
+        raise RuntimeError(
+            f"{path} was written by a newer version of noredo (schema {version}). Upgrade noredo to use it."
+        )
+    conn.executescript(_SCHEMA)
+    if version < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    return conn
+
+
+def close_all() -> None:
+    if getattr(_local, "pid", None) == os.getpid():
+        for conn in _local.conns.values():
+            conn.close()
+    _local.pid = None
     _local.conns = {}
     _homes.clear()
 

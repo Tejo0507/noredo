@@ -31,10 +31,28 @@ class Project:
         for pyc in (self.root / "__pycache__").glob(f"{path.stem}.*.pyc"):
             pyc.unlink()
 
-    def run(self, script: str = "main.py", *, check: bool = True, env: dict[str, str] | None = None):
-        full_env = {**os.environ, "PYTHONPATH": SRC, "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
+    def run(
+        self,
+        script: str = "main.py",
+        *,
+        check: bool = True,
+        env: dict[str, str | None] | None = None,
+        cwd: Path | None = None,
+        args: tuple[str, ...] = (),
+    ):
+        full_env = {**os.environ, "PYTHONPATH": SRC, "PYTHONDONTWRITEBYTECODE": "1"}
+        for name, value in (env or {}).items():
+            if value is None:
+                full_env.pop(name, None)
+            else:
+                full_env[name] = value
         proc = subprocess.run(
-            [sys.executable, script], cwd=self.root, capture_output=True, text=True, env=full_env, timeout=60
+            [sys.executable, str(self.root / script), *args],
+            cwd=cwd or self.root,
+            capture_output=True,
+            text=True,
+            env=full_env,
+            timeout=120,
         )
         if check and proc.returncode != 0:
             raise AssertionError(f"exit {proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
