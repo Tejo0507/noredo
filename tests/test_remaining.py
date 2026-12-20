@@ -184,6 +184,7 @@ def test_status_cli_lists_jobs_and_failures(capsys):
 
 def test_status_json_cli(capsys):
     import json
+
     from noredo import __version__, freshcache
     from noredo.__main__ import main
 
