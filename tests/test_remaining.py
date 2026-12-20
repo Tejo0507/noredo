@@ -208,3 +208,16 @@ def test_status_json_cli(capsys):
     assert len(data["cache"]) == 1
     assert data["cache"][0]["results"] == 1
     assert data["cache"][0]["code_versions"] == 1
+
+
+@pytest.mark.parametrize("where", ["before", "after"])
+def test_dir_option_works_before_or_after_the_command(tmp_path, capsys, where):
+    from noredo.__main__ import main
+
+    other = tmp_path / "elsewhere"
+    remaining([1, 2], key="placed", quiet=True, dir=other).run(lambda x: x)
+    argv = ["--dir", str(other), "status"] if where == "before" else ["status", "--dir", str(other)]
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    assert "placed" in out
+    assert "elsewhere" in out

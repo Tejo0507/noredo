@@ -77,17 +77,22 @@ def status(directory: str | None, *, as_json: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="noredo", description="Never redo work: inspect and reset noredo state.")
-    parser.add_argument("--dir", help="state folder (default: $NOREDO_DIR, else .noredo at the project root)")
+    dir_help = "state folder (default: $NOREDO_DIR, else .noredo at the project root)"
+    parser.add_argument("--dir", help=dir_help)
     parser.add_argument("--version", action="version", version=f"noredo {__version__}")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--dir", default=argparse.SUPPRESS, help=dir_help)
     sub = parser.add_subparsers(dest="cmd")
-    p_status = sub.add_parser("status", help="show jobs, failures and cache size")
+    p_status = sub.add_parser("status", parents=[common], help="show jobs, failures and cache size")
     p_status.add_argument("--json", action="store_true", dest="as_json", help="output status as JSON")
-    p_reset = sub.add_parser("reset", help="forget a job's progress so it starts over")
+    p_reset = sub.add_parser("reset", parents=[common], help="forget a job's progress so it starts over")
     p_reset.add_argument("job", nargs="?", help="job key; omit with --all to reset every job")
     p_reset.add_argument("--all", action="store_true")
-    p_clear = sub.add_parser("clear-cache", help="delete cached results")
+    p_clear = sub.add_parser("clear-cache", parents=[common], help="delete cached results")
     p_clear.add_argument("name", nargs="?", help="cache name as shown by status; omit to clear everything")
-    p_prune = sub.add_parser("prune", help="delete results for old versions of your code, or older than a cutoff")
+    p_prune = sub.add_parser(
+        "prune", parents=[common], help="delete results for old versions of your code, or older than a cutoff"
+    )
     p_prune.add_argument("--older-than", metavar="AGE", help="also delete results older than AGE, e.g. 30d, 12h")
     p_prune.add_argument("--keep-old-code", action="store_true", help="keep results for earlier code versions")
     args = parser.parse_args(argv)
