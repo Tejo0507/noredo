@@ -14,6 +14,7 @@ from ._fingerprint import (
     callable_name,
     code_hash,
     is_interactive,
+    notebook_cell,
     signature_of,
     value_hash,
 )
@@ -28,20 +29,36 @@ def _disabled() -> bool:
 
 
 class _Cache:
-    def __init__(self, func: Callable[..., Any], ignore: Iterable[str], directory: Any, name: str | None) -> None:
+    def __init__(
+        self,
+        func: Callable[..., Any],
+        ignore: Iterable[str],
+        directory: Any,
+        name: str | None,
+        depends: Iterable[Any] = (),
+    ) -> None:
+        if isinstance(ignore, str):
+            ignore = (ignore,)
         self.func = func
         self.ignore = frozenset(ignore)
+        self.depends = tuple(depends)
         self.directory = directory
         self.name = name or callable_name(func)
         self.sig = signature_of(func)
         self._code: str | None = None
+        self._code_cell: int | None = None
         unknown = self.ignore - set(self.sig.parameters) if self.sig else set()
         if unknown:
             raise ValueError(f"ignore names parameters {self.name} doesn't have: {', '.join(sorted(unknown))}")
 
     def code_version(self) -> str:
-        if self._code is None or is_interactive():
-            self._code = code_hash(self.func)
+        if self._code is not None and not is_interactive():
+            return self._code
+        cell = notebook_cell()
+        if self._code is not None and cell is not None and cell == self._code_cell:
+            return self._code
+        self._code = code_hash(self.func, self.depends)
+        self._code_cell = cell
         return self._code
 
     def args_key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
@@ -52,7 +69,7 @@ class _Cache:
         else:
             data = (args, kwargs)
         try:
-            return value_hash(data)
+            return value_hash(data, with_code=True)
         except UnhashableArgument as exc:
             raise UnhashableArgument(
                 f"@freshcache on {self.name}: {exc}. Leave that argument out of the key with "
@@ -90,7 +107,11 @@ def freshcache(func: F) -> F: ...
 
 @overload
 def freshcache(
-    *, ignore: Iterable[str] = (), dir: str | os.PathLike[str] | None = None, name: str | None = None
+    *,
+    ignore: Iterable[str] = (),
+    depends: Iterable[Any] = (),
+    dir: str | os.PathLike[str] | None = None,
+    name: str | None = None,
 ) -> Callable[[F], F]: ...
 
 
@@ -98,16 +119,19 @@ def freshcache(
     func: Callable[..., Any] | None = None,
     *,
     ignore: Iterable[str] = (),
+    depends: Iterable[Any] = (),
     dir: str | os.PathLike[str] | None = None,
     name: str | None = None,
 ) -> Any:
     if func is None:
-        return lambda f: _decorate(f, ignore, dir, name)
-    return _decorate(func, ignore, dir, name)
+        return lambda f: _decorate(f, ignore, depends, dir, name)
+    return _decorate(func, ignore, depends, dir, name)
 
 
-def _decorate(func: Callable[..., Any], ignore: Iterable[str], dir: Any, name: str | None) -> Any:
-    cache = _Cache(func, ignore, dir, name)
+def _decorate(
+    func: Callable[..., Any], ignore: Iterable[str], depends: Iterable[Any], dir: Any, name: str | None
+) -> Any:
+    cache = _Cache(func, ignore, dir, name, depends)
 
     if inspect.iscoroutinefunction(func):
 
