@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/Tejo0507/noredo/discussions
+    about: For questions, early ideas and showing what you built, use Discussions.
+  - name: Report a security problem
+    url: https://github.com/Tejo0507/noredo/security/advisories/new
+    about: Please report vulnerabilities privately, not as public issues.

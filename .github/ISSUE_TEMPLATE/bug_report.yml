@@ -1,0 +1,30 @@
+name: Bug report
+description: Something doesn't work the way it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Smallest code that shows the problem
+      description: For a change-detection miss, include the code before and after your edit.
+      render: python
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      multiple: true
+      options: [remaining(), .run() / .arun(), "@freshcache", noredo command, Notebooks, Other]
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: noredo 0.1.0, Python 3.12, Windows 11
+    validations:
+      required: true
