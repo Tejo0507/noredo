@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "noredo"
+dynamic = ["version"]
+description = "Never redo work: loops that survive crashes, and a disk cache that knows when your code changed."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Tejo Sridhar M V S" }]
+keywords = ["resume", "checkpoint", "cache", "memoize", "batch", "scraping", "llm", "pipeline", "tqdm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.6"]
+
+[project.scripts]
+noredo = "noredo.__main__:main"
+
+[tool.hatch.version]
+path = "src/noredo/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/noredo"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/noredo", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/noredo/_cache.py" = ["S301"]
+"tests/*" = ["S"]
