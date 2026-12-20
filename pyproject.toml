@@ -29,6 +29,12 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/Tejo0507/noredo"
+Documentation = "https://github.com/Tejo0507/noredo/tree/main/docs"
+Issues = "https://github.com/Tejo0507/noredo/issues"
+Changelog = "https://github.com/Tejo0507/noredo/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.6", "mypy>=1.11"]
 
