@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from noredo import _store
+from noredo import _signing, _store
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -16,9 +16,12 @@ SRC = str(Path(__file__).resolve().parents[1] / "src")
 @pytest.fixture(autouse=True)
 def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setenv("NOREDO_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("NOREDO_KEY", "tests")
     monkeypatch.delenv("NOREDO_DISABLE", raising=False)
+    _signing.reset_for_tests()
     yield
     _store.close_all()
+    _signing.reset_for_tests()
 
 
 class Project:
