@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an idea for noredo
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem first, then the solution you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example of how you'd like to use it
+      render: python
