@@ -1,7 +1,7 @@
 from ._cache import freshcache
 from ._loop import RunReport, remaining
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = ["RunReport", "__version__", "freshcache", "remaining", "reset"]
 
