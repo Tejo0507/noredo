@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import sqlite3
 import sys
+import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Generator, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -12,15 +14,29 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from . import _store
-from ._fingerprint import value_hash
+from ._fingerprint import UnhashableArgument, value_hash
 
 T = TypeVar("T")
 
 
+_call_sites: dict[tuple[str, str], list[int]] = {}
+_call_sites_lock = threading.Lock()
+
+
 def _default_key(depth: int) -> str:
     frame = sys._getframe(depth + 1)
-    stem = Path(frame.f_code.co_filename).stem
-    return f"{stem}:{frame.f_code.co_name}"
+    code = frame.f_code
+    base = f"{Path(code.co_filename).stem}:{code.co_name}"
+    with _call_sites_lock:
+        sites = _call_sites.setdefault((code.co_filename, code.co_name), [])
+        if frame.f_lineno not in sites:
+            sites.append(frame.f_lineno)
+        position = sites.index(frame.f_lineno)
+    return base if position == 0 else f"{base}#{position + 1}"
+
+
+def _quiet(flag: bool) -> bool:
+    return flag or os.environ.get("NOREDO_QUIET", "").strip().lower() in ("1", "true", "yes")
 
 
 def _label(item: Any) -> str:
@@ -102,13 +118,19 @@ class remaining(Generic[T]):
         self.key = key or _default_key(1)
         self.id = id
         self.dir = dir
-        self.quiet = quiet
+        self.quiet = _quiet(quiet)
         self._fingerprints: list[str] | None = None
         self._done: set[str] | None = None
         self.skipped = 0
 
     def _fp(self, item: T) -> str:
-        return value_hash(self.id(item) if self.id is not None else item)
+        try:
+            return value_hash(self.id(item) if self.id is not None else item)[:32]
+        except UnhashableArgument as exc:
+            raise UnhashableArgument(
+                f"remaining({self.key!r}): {exc}. Say what identifies each item with id=, "
+                "for example id=lambda item: item.url"
+            ) from None
 
     def _done_set(self) -> set[str]:
         if self._done is None:
@@ -116,10 +138,20 @@ class remaining(Generic[T]):
         return self._done
 
     def _mark_done(self, fp: str, item: Any) -> None:
-        _store.mark(_store.connect(self.dir), self.key, fp, "done", None, _label(item))
+        self._mark(fp, "done", None, item)
 
     def _mark_failed(self, fp: str, item: Any, exc: BaseException) -> None:
-        _store.mark(_store.connect(self.dir), self.key, fp, "failed", _error_text(exc), _label(item))
+        self._mark(fp, "failed", _error_text(exc), item)
+
+    def _mark(self, fp: str, status: str, error: str | None, item: Any) -> None:
+        try:
+            _store.mark(_store.connect(self.dir), self.key, fp, status, error, _label(item))
+        except sqlite3.Error as exc:
+            _store.warn_once(
+                "mark",
+                f"couldn't save progress for {self.key!r} ({exc}). The loop keeps going, but a rerun may "
+                "repeat items finished from now on.",
+            )
 
     def _sync_items(self) -> Iterable[T]:
         if isinstance(self.items, Iterable):
