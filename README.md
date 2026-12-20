@@ -53,7 +53,7 @@ print(report)
 scrape: 9,950 done, 0 skipped, 50 failed
 ```
 
-The 50 failures are tried again on the next run. [More about `remaining()`](docs/remaining.md)
+The 50 failures are tried again on the next run. [More about `remaining()`](https://github.com/Tejo0507/noredo/blob/main/docs/remaining.md)
 
 ## A cache that knows when your code changed
 
@@ -78,7 +78,7 @@ A few options cover the rest:
 - `@freshcache(ignore=["session"])` leaves out an argument that doesn't change the result.
 - `@freshcache(depends=[Path("prompt.txt")])` adds a file the function reads.
 
-[More about `@freshcache`](docs/freshcache.md)
+[More about `@freshcache`](https://github.com/Tejo0507/noredo/blob/main/docs/freshcache.md)
 
 ## The command line
 
@@ -92,22 +92,22 @@ Cache
 ```
 
 `noredo reset scrape` starts a job over, `noredo prune` frees space held by old code versions, and
-`noredo clear-cache` empties the cache. [All commands](docs/command-line.md)
+`noredo clear-cache` empties the cache. [All commands](https://github.com/Tejo0507/noredo/blob/main/docs/command-line.md)
 
 ## Where things are kept
 
 Everything lives in one SQLite file in `.noredo/` at the root of your project, the nearest folder above
 your script with a `.git`, `pyproject.toml` or similar. It has its own `.gitignore`, so it stays out of
 git. Cached values are signed with a key kept in your user folder, so a `.noredo` folder copied from
-someone else is never loaded. [Configuration and security](docs/configuration.md)
+someone else is never loaded. [Configuration and security](https://github.com/Tejo0507/noredo/blob/main/docs/configuration.md)
 
 ## Documentation
 
-- [`remaining()`](docs/remaining.md): loops, retries, parallel and async work
-- [`@freshcache`](docs/freshcache.md): what counts as a change, options, async functions, methods
-- [Command line](docs/command-line.md)
-- [Configuration](docs/configuration.md): where state lives, environment variables, signing key
-- [Questions and answers](docs/faq.md)
+- [`remaining()`](https://github.com/Tejo0507/noredo/blob/main/docs/remaining.md): loops, retries, parallel and async work
+- [`@freshcache`](https://github.com/Tejo0507/noredo/blob/main/docs/freshcache.md): what counts as a change, options, async functions, methods
+- [Command line](https://github.com/Tejo0507/noredo/blob/main/docs/command-line.md)
+- [Configuration](https://github.com/Tejo0507/noredo/blob/main/docs/configuration.md): where state lives, environment variables, signing key
+- [Questions and answers](https://github.com/Tejo0507/noredo/blob/main/docs/faq.md)
 
 ## License
 
