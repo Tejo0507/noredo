@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `noredo status --json` prints jobs, failures and cache entries as JSON, for scripts and dashboards.
+  Thanks to @chenxiaokeng666-prog.
+- `--dir` works after the command too, as in `noredo status --dir PATH`. Before, it had to come first.
+
 ## 0.1.1
 
 - `noredo status`, `reset`, `prune` and `clear-cache` say "1 result" and "1 item" instead of "1 results".
