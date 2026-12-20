@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Generic, TypeVar
@@ -61,7 +61,7 @@ class remaining(Generic[T]):
         done = self._done_set()
         return sum(fp not in done for fp in self._fingerprints)
 
-    def __iter__(self) -> Iterator[T]:
+    def __iter__(self) -> Generator[T, None, None]:
         conn = _store.connect(self.dir)
         done = self._done_set()
         fps = self._fingerprints
@@ -113,7 +113,7 @@ class remaining(Generic[T]):
                     time.sleep(wait)
                     wait *= 2
 
-        iterator = iter(self)
+        iterator = self.__iter__()
         for item in iterator:
             try:
                 attempt(item)

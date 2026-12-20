@@ -102,8 +102,11 @@ def freshcache(
     name: str | None = None,
 ) -> Any:
     if func is None:
-        return lambda f: freshcache(f, ignore=ignore, dir=dir, name=name)
+        return lambda f: _decorate(f, ignore, dir, name)
+    return _decorate(func, ignore, dir, name)
 
+
+def _decorate(func: Callable[..., Any], ignore: Iterable[str], dir: Any, name: str | None) -> Any:
     cache = _Cache(func, ignore, dir, name)
 
     if inspect.iscoroutinefunction(func):
