@@ -92,13 +92,26 @@ def test_prune_older_than(monkeypatch, capsys):
     monkeypatch.setattr(time, "time", lambda: real)
     _store.cache_put(conn, "mod.f", "c", "new", b"x")
     assert main(["prune", "--older-than", "30d", "--keep-old-code"]) == 0
-    assert "Deleted 1 results." in capsys.readouterr().out
+    assert "Deleted 1 result." in capsys.readouterr().out
     assert [r[0] for r in conn.execute("SELECT args FROM cache")] == ["new"]
 
 
 def test_prune_rejects_bad_ages():
     with pytest.raises(SystemExit):
         main(["prune", "--older-than", "lots"])
+
+
+def test_status_uses_singular_and_plural_words(capsys):
+    @freshcache
+    def once(x):
+        return x
+
+    once(1)
+    main(["status"])
+    out = capsys.readouterr().out
+    assert " 1 result " in out
+    assert "(1 code version)" in out
+    assert "1 results" not in out
 
 
 def test_version_flag(capsys):

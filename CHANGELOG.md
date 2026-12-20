@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- `noredo status`, `reset`, `prune` and `clear-cache` say "1 result" and "1 item" instead of "1 results".
+
 ## 0.1.0
 
 First release.

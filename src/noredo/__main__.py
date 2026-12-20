@@ -15,6 +15,10 @@ def _human(n: float) -> str:
     return f"{n:.1f} GB"
 
 
+def _plural(n: int, word: str) -> str:
+    return word if n == 1 else word + "s"
+
+
 def status(directory: str | None) -> int:
     root = _store.home(directory)
     conn = _store.connect(directory)
@@ -35,8 +39,9 @@ def status(directory: str | None) -> int:
     entries = _store.cache_summary(conn)
     print("\nCache" if entries else "\nCache: empty")
     for name, count, size, versions in entries:
-        plural = "s" if versions != 1 else ""
-        print(f"  {name:<40} {count:>8,} results  {_human(size or 0):>9}  ({versions} code version{plural})")
+        label = _plural(count, "result")
+        code = f"{versions} {_plural(versions, 'code version')}"
+        print(f"  {name:<40} {count:>8,} {label:<8}{_human(size or 0):>9}  ({code})")
     return 0
 
 
@@ -62,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.job and not args.all:
             parser.error("name a job, or pass --all")
         n = _store.reset(_store.connect(args.dir), None if args.all else args.job)
-        print(f"Forgot {n:,} items.")
+        print(f"Forgot {n:,} {_plural(n, 'item')}.")
         return 0
     if args.cmd == "clear-cache":
         conn = _store.connect(args.dir)
@@ -71,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"No cache named {args.name!r}. Run `python -m noredo status` to list them.", file=sys.stderr)
             return 1
         _store.vacuum(conn)
-        print(f"Deleted {n:,} results.")
+        print(f"Deleted {n:,} {_plural(n, 'result')}.")
         return 0
     if args.cmd == "prune":
         try:
@@ -81,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         conn = _store.connect(args.dir)
         n = _store.cache_prune(conn, older_than=age, old_code=not args.keep_old_code)
         _store.vacuum(conn)
-        print(f"Deleted {n:,} results.")
+        print(f"Deleted {n:,} {_plural(n, 'result')}.")
         return 0
     return 2
 
