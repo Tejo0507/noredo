@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import functools
 import hashlib
+import importlib.machinery
 import inspect
 import os
 import pickle
+import re
 import sys
 import sysconfig
 import types
+from collections.abc import Iterable
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -17,10 +21,31 @@ class UnhashableArgument(TypeError):
     pass
 
 
-def value_hash(value: Any) -> str:
-    h = hashlib.sha256()
-    _feed_value(h, value, depth=0)
-    return h.hexdigest()
+_CONST_TYPES = (type(None), bool, int, float, complex, str, bytes)
+_SECRET = re.compile(r"(key|token|secret|passw|credential|auth)", re.IGNORECASE)
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_FUNCTION_TYPES = (types.FunctionType, types.BuiltinFunctionType, types.MethodType, functools.partial)
+_MAX_CONTAINER = 10_000
+
+
+_WITH_CODE: contextvars.ContextVar[bool] = contextvars.ContextVar("noredo_with_code", default=False)
+
+
+def value_hash(value: Any, *, with_code: bool = False) -> str:
+    token = _WITH_CODE.set(with_code)
+    try:
+        h = hashlib.sha256()
+        _feed_value(h, value, depth=0)
+        return h.hexdigest()
+    finally:
+        _WITH_CODE.reset(token)
+
+
+def _callable_id(v: Any) -> str:
+    if _WITH_CODE.get():
+        return code_hash(v)
+    target = getattr(v, "__func__", getattr(v, "func", v))
+    return f"{getattr(target, '__module__', '')}.{getattr(target, '__qualname__', type(target).__qualname__)}"
 
 
 def _feed_value(h: Any, v: Any, depth: int) -> None:
@@ -62,21 +87,75 @@ def _feed_value(h: Any, v: Any, depth: int) -> None:
             else:
                 if not v.is_dir():
                     h.update(b"@%d:%d" % (st.st_size, st.st_mtime_ns))
-    elif dataclasses.is_dataclass(v) and not isinstance(v, type):
-        h.update(f"dc:{t.__module__}.{t.__qualname__}(".encode())
+    elif isinstance(v, _FUNCTION_TYPES):
+        h.update(b"fn:" + _callable_id(v).encode())
+        if isinstance(v, functools.partial):
+            _feed_value(h, (v.args, v.keywords), depth + 1)
+        if isinstance(v, types.MethodType) and not isinstance(v.__self__, type):
+            _feed_value(h, v.__self__, depth + 1)
+    elif isinstance(v, type):
+        h.update(b"type:" + _callable_id(v).encode())
+    else:
+        _feed_object(h, v, depth)
+
+
+def _feed_object(h: Any, v: Any, depth: int) -> None:
+    t = type(v)
+    h.update(f"obj:{t.__module__}.{t.__qualname__}:".encode())
+    if _WITH_CODE.get() and _is_user_class(t):
+        h.update(b"code:" + class_hash(t).encode())
+    if dataclasses.is_dataclass(v):
         for f in dataclasses.fields(v):
             h.update(f.name.encode() + b"=")
             _feed_value(h, getattr(v, f.name), depth + 1)
-        h.update(b")")
-    else:
-        try:
-            data = pickle.dumps(v, protocol=4)
-        except Exception as exc:
-            raise UnhashableArgument(
-                f"can't fingerprint a value of type {t.__module__}.{t.__qualname__}: {exc}"
-            ) from None
-        h.update(f"pk:{t.__module__}.{t.__qualname__}:".encode())
+        return
+    data = _try_pickle(v)
+    if data is not None:
+        h.update(b"pk:")
         h.update(data)
+        return
+    attrs = object_attrs(v)
+    if attrs is None:
+        raise UnhashableArgument(f"can't fingerprint a value of type {t.__module__}.{t.__qualname__}")
+    h.update(b"state{")
+    for name, val in sorted(attrs.items()):
+        if _SECRET.search(name):
+            continue
+        try:
+            part = _sub(val, depth)
+        except UnhashableArgument:
+            part = f"?{type(val).__module__}.{type(val).__qualname__}"
+        h.update(f"{name}={part};".encode())
+    h.update(b"}")
+
+
+def _try_pickle(v: Any) -> bytes | None:
+    try:
+        return pickle.dumps(v, protocol=4)
+    except Exception:
+        return None
+
+
+def object_attrs(v: Any) -> dict[str, Any] | None:
+    attrs: dict[str, Any] = {}
+    found = False
+    d = getattr(v, "__dict__", None)
+    if isinstance(d, dict):
+        attrs.update(d)
+        found = True
+    for klass in type(v).__mro__:
+        slots = vars(klass).get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for name in slots:
+            if name in ("__dict__", "__weakref__"):
+                continue
+            found = True
+            try:
+                attrs[name] = getattr(v, name)
+            except AttributeError:
+                continue
+    return attrs if found else None
 
 
 def _sub(v: Any, depth: int) -> str:
@@ -114,20 +193,49 @@ def _module_file(module_name: str | None) -> str | None:
     return getattr(mod, "__file__", None) if mod else None
 
 
+def _is_user_class(c: type) -> bool:
+    if c.__module__ == "__main__":
+        return True
+    return is_user_file(_module_file(c.__module__))
+
+
 def _version_tag(module_name: str | None) -> str:
     top = (module_name or "").split(".")[0]
     mod = sys.modules.get(top)
     return f"{top}=={getattr(mod, '__version__', '')}"
 
 
-def code_hash(func: Any) -> str:
-    h = hashlib.sha256()
-    h.update(f"py{sys.version_info[0]}.{sys.version_info[1]}".encode())
-    _Walker(h).obj(func)
-    return h.hexdigest()
+_ACTIVE: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar("noredo_active", default=frozenset())
 
 
-_CONST_TYPES = (type(None), bool, int, float, complex, str, bytes)
+def code_hash(func: Any, extra: Iterable[Any] = ()) -> str:
+    active = _ACTIVE.get()
+    if id(func) in active:
+        return f"cycle:{getattr(func, '__qualname__', type(func).__qualname__)}"
+    token = _ACTIVE.set(active | {id(func)})
+    try:
+        h = hashlib.sha256()
+        h.update(f"py{sys.version_info[0]}.{sys.version_info[1]}".encode())
+        walker = _Walker(h)
+        walker.obj(func)
+        for dep in extra:
+            walker.w("depends")
+            walker.dependency(dep)
+        return h.hexdigest()
+    finally:
+        _ACTIVE.reset(token)
+
+
+_class_hashes: dict[type, str] = {}
+
+
+def class_hash(c: type) -> str:
+    if is_interactive():
+        return code_hash(c)
+    cached = _class_hashes.get(c)
+    if cached is None:
+        cached = _class_hashes[c] = code_hash(c)
+    return cached
 
 
 class _Walker:
@@ -155,17 +263,55 @@ class _Walker:
             self.w(f"args:{_safe_value_hash(v.args)}:{_safe_value_hash(v.keywords)}")
         elif isinstance(v, types.MethodType):
             self.obj(v.__func__)
+            if not isinstance(v.__self__, type):
+                self.instance(v.__self__)
         elif isinstance(v, types.FunctionType):
             self.function(v)
         elif isinstance(v, types.ModuleType):
             self.module(v, attrs)
         elif isinstance(v, type):
             self.klass(v)
-        elif callable(v) and hasattr(v, "__qualname__"):
-            self.w(f"lib:{getattr(v, '__module__', '')}.{v.__qualname__}:{_version_tag(getattr(v, '__module__', ''))}")
+        elif callable(v) and hasattr(v, "__qualname__") and not hasattr(v, "__dict__"):
+            module = getattr(v, "__module__", "") or ""
+            self.w(f"lib:{module}.{v.__qualname__}:{_version_tag(module)}")
+        elif isinstance(v, (list, dict, set)) and len(v) <= _MAX_CONTAINER:
+            self.w(f"data:{_safe_value_hash(v)}")
         else:
-            t = type(v)
-            self.w(f"instance:{t.__module__}.{t.__qualname__}")
+            self.instance(v)
+
+    def dependency(self, dep: Any) -> None:
+        if isinstance(dep, types.ModuleType):
+            self.whole_module(dep)
+        elif isinstance(dep, str) and dep in sys.modules:
+            self.whole_module(sys.modules[dep])
+        elif isinstance(dep, PurePath):
+            self.w(f"file:{_safe_value_hash(Path(dep))}")
+        else:
+            self.obj(dep)
+
+    def instance(self, v: Any, depth: int = 0) -> None:
+        t = type(v)
+        self.w(f"instance:{t.__module__}.{t.__qualname__}")
+        if id(v) in self.seen:
+            return
+        self.seen.add(id(v))
+        if _is_user_class(t):
+            self.klass(t)
+        attrs = object_attrs(v)
+        if not attrs:
+            return
+        for name, val in sorted(attrs.items(), key=lambda kv: kv[0])[:200]:
+            if _SECRET.search(name):
+                continue
+            if _is_simple(val):
+                self.w(f"attr:{name}={val!r}")
+            elif (
+                depth < 2
+                and not isinstance(val, (types.ModuleType, type, *_FUNCTION_TYPES))
+                and object_attrs(val) is not None
+            ):
+                self.w(f"attr:{name}")
+                self.instance(val, depth + 1)
 
     def function(self, f: types.FunctionType) -> None:
         if not is_user_file(f.__code__.co_filename):
@@ -178,22 +324,36 @@ class _Walker:
         self.w(f"fn:{f.__qualname__}")
         self.w(f"defaults:{_safe_value_hash(f.__defaults__)}:{_safe_value_hash(f.__kwdefaults__)}")
         names = _all_names(f.__code__)
+        strings = _string_consts(f.__code__)
         self.code(f.__code__)
         g = f.__globals__
         builtins = g.get("__builtins__", {})
+        lookups = names | frozenset(s for s in strings if "." not in s)
         for name in sorted(names):
             if name in g:
                 self.w(f"global:{name}")
-                self.obj(g[name], names)
+                self.obj(g[name], lookups)
             elif not (isinstance(builtins, dict) and name in builtins) and not hasattr(builtins, name):
                 self.w(f"missing:{name}")
+        for name in sorted(strings - names):
+            if "." not in name and name in g and _is_code_object(g[name]):
+                self.w(f"lookup:{name}")
+                self.obj(g[name], lookups)
+            elif name in sys.modules:
+                if is_user_file(getattr(sys.modules[name], "__file__", None)):
+                    self.w(f"import:{name}")
+                    self.whole_module(sys.modules[name])
+            else:
+                source = _user_module_source(name)
+                if source is not None:
+                    self.w(f"source:{name}:{source}")
         for name, cell in zip(f.__code__.co_freevars, f.__closure__ or (), strict=False):
             try:
                 contents = cell.cell_contents
             except ValueError:
                 continue
             self.w(f"free:{name}")
-            self.obj(contents, names)
+            self.obj(contents, lookups)
 
     def code(self, co: types.CodeType) -> None:
         self.h.update(co.co_code)
@@ -216,8 +376,25 @@ class _Walker:
                 self.w(f"attr:{name}")
                 self.obj(vars(m)[name], attrs)
 
+    def whole_module(self, m: types.ModuleType) -> None:
+        if not is_user_file(getattr(m, "__file__", None)):
+            self.w(f"lib:{m.__name__}:{_version_tag(m.__name__)}")
+            return
+        if id(m) in self.seen:
+            return
+        self.seen.add(id(m))
+        self.w(f"module:{m.__name__}")
+        for name, member in sorted(vars(m).items()):
+            if name.startswith("__"):
+                continue
+            if _is_code_object(member) and getattr(member, "__module__", None) == m.__name__:
+                self.w(f"def:{name}")
+                self.obj(member)
+            elif isinstance(member, _CONST_TYPES):
+                self.w(f"const:{name}={member!r}")
+
     def klass(self, c: type) -> None:
-        if not is_user_file(_module_file(c.__module__)):
+        if not _is_user_class(c):
             self.w(f"lib:{c.__module__}.{c.__qualname__}:{_version_tag(c.__module__)}")
             return
         if id(c) in self.seen:
@@ -243,6 +420,45 @@ class _Walker:
                 self.klass(base)
 
 
+@functools.lru_cache(maxsize=4096)
+def _user_module_path(name: str) -> str | None:
+    search: list[str] | None = None
+    spec = None
+    for part in name.split("."):
+        try:
+            spec = importlib.machinery.PathFinder.find_spec(part, search)
+        except (ImportError, ValueError):
+            return None
+        if spec is None:
+            return None
+        locations = spec.submodule_search_locations
+        search = list(locations) if locations is not None else None
+    origin = getattr(spec, "origin", None)
+    if not origin or not origin.endswith(".py") or not is_user_file(origin):
+        return None
+    return str(origin)
+
+
+def _user_module_source(name: str) -> str | None:
+    path = _user_module_path(name)
+    if path is None:
+        return None
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _is_simple(v: Any) -> bool:
+    if isinstance(v, _CONST_TYPES):
+        return True
+    return isinstance(v, (tuple, list)) and len(v) <= 100 and all(isinstance(x, _CONST_TYPES) for x in v)
+
+
+def _is_code_object(v: Any) -> bool:
+    return isinstance(v, (types.FunctionType, type, functools.partial))
+
+
 def _all_names(co: types.CodeType) -> frozenset[str]:
     names = set(co.co_names)
     for c in co.co_consts:
@@ -251,9 +467,19 @@ def _all_names(co: types.CodeType) -> frozenset[str]:
     return frozenset(names)
 
 
+def _string_consts(co: types.CodeType) -> frozenset[str]:
+    found: set[str] = set()
+    for c in co.co_consts:
+        if isinstance(c, types.CodeType):
+            found |= _string_consts(c)
+        elif isinstance(c, str) and len(c) <= 200 and _IDENTIFIER.match(c):
+            found.add(c)
+    return frozenset(found)
+
+
 def _safe_value_hash(v: Any) -> str:
     try:
-        return value_hash(v)
+        return value_hash(v, with_code=True)
     except UnhashableArgument:
         return f"unhashable:{type(v).__qualname__}"
 
@@ -270,6 +496,16 @@ def callable_name(func: Any) -> str:
 def is_interactive() -> bool:
     main = sys.modules.get("__main__")
     return main is None or not hasattr(main, "__file__") or "ipykernel" in sys.modules
+
+
+def notebook_cell() -> int | None:
+    ipython = sys.modules.get("IPython")
+    if ipython is None:
+        return None
+    get = getattr(ipython, "get_ipython", None)
+    shell = get() if callable(get) else None
+    count = getattr(shell, "execution_count", None)
+    return count if isinstance(count, int) else None
 
 
 def signature_of(func: Any) -> inspect.Signature | None:
