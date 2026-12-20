@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import datetime as dt
 import functools
 import inspect
 import os
 import pickle
+import time
 import warnings
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar, overload
 
-from . import _signing, _store
+from . import _duration, _signing, _store
 from ._fingerprint import (
     UnhashableArgument,
     callable_name,
@@ -36,9 +38,11 @@ class _Cache:
         directory: Any,
         name: str | None,
         depends: Iterable[Any] = (),
+        ttl: float | None = None,
     ) -> None:
         if isinstance(ignore, str):
             ignore = (ignore,)
+        self.ttl = ttl
         self.func = func
         self.ignore = frozenset(ignore)
         self.depends = tuple(depends)
@@ -83,7 +87,9 @@ class _Cache:
         row = _store.cache_get(_store.connect(self.directory), self.name, *key)
         if row is None:
             return _MISS
-        data, sig, _created = row
+        data, sig, created = row
+        if self.ttl is not None and time.time() - created > self.ttl:
+            return _MISS
         if not _signing.verify(sig, self.name, *key, data):
             return _MISS
         try:
@@ -114,6 +120,7 @@ def freshcache(
     *,
     ignore: Iterable[str] = (),
     depends: Iterable[Any] = (),
+    ttl: float | str | dt.timedelta | None = None,
     dir: str | os.PathLike[str] | None = None,
     name: str | None = None,
 ) -> Callable[[F], F]: ...
@@ -124,18 +131,25 @@ def freshcache(
     *,
     ignore: Iterable[str] = (),
     depends: Iterable[Any] = (),
+    ttl: float | str | dt.timedelta | None = None,
     dir: str | os.PathLike[str] | None = None,
     name: str | None = None,
 ) -> Any:
+    ttl_seconds = _duration.seconds(ttl)
     if func is None:
-        return lambda f: _decorate(f, ignore, depends, dir, name)
-    return _decorate(func, ignore, depends, dir, name)
+        return lambda f: _decorate(f, ignore, depends, ttl_seconds, dir, name)
+    return _decorate(func, ignore, depends, ttl_seconds, dir, name)
 
 
 def _decorate(
-    func: Callable[..., Any], ignore: Iterable[str], depends: Iterable[Any], dir: Any, name: str | None
+    func: Callable[..., Any],
+    ignore: Iterable[str],
+    depends: Iterable[Any],
+    ttl: float | None,
+    dir: Any,
+    name: str | None,
 ) -> Any:
-    cache = _Cache(func, ignore, dir, name, depends)
+    cache = _Cache(func, ignore, dir, name, depends, ttl)
 
     if inspect.iscoroutinefunction(func):
 

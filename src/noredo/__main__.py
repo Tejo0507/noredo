@@ -4,7 +4,7 @@ import argparse
 import datetime as dt
 import sys
 
-from . import __version__, _store
+from . import __version__, _duration, _store
 
 
 def _human(n: float) -> str:
@@ -42,7 +42,8 @@ def status(directory: str | None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="noredo", description="Never redo work: inspect and reset noredo state.")
-    parser.add_argument("--dir", help="state folder (default: $NOREDO_DIR or ./.noredo)")
+    parser.add_argument("--dir", help="state folder (default: $NOREDO_DIR, else .noredo at the project root)")
+    parser.add_argument("--version", action="version", version=f"noredo {__version__}")
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("status", help="show jobs, failures and cache size")
     p_reset = sub.add_parser("reset", help="forget a job's progress so it starts over")
@@ -50,6 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     p_reset.add_argument("--all", action="store_true")
     p_clear = sub.add_parser("clear-cache", help="delete cached results")
     p_clear.add_argument("name", nargs="?", help="cache name as shown by status; omit to clear everything")
+    p_prune = sub.add_parser("prune", help="delete results for old versions of your code, or older than a cutoff")
+    p_prune.add_argument("--older-than", metavar="AGE", help="also delete results older than AGE, e.g. 30d, 12h")
+    p_prune.add_argument("--keep-old-code", action="store_true", help="keep results for earlier code versions")
     args = parser.parse_args(argv)
 
     if args.cmd in (None, "status"):
@@ -66,6 +70,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.name and not n:
             print(f"No cache named {args.name!r}. Run `python -m noredo status` to list them.", file=sys.stderr)
             return 1
+        _store.vacuum(conn)
+        print(f"Deleted {n:,} results.")
+        return 0
+    if args.cmd == "prune":
+        try:
+            age = _duration.seconds(args.older_than)
+        except ValueError as exc:
+            parser.error(str(exc))
+        conn = _store.connect(args.dir)
+        n = _store.cache_prune(conn, older_than=age, old_code=not args.keep_old_code)
         _store.vacuum(conn)
         print(f"Deleted {n:,} results.")
         return 0
