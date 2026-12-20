@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import functools
+import inspect
+import os
+import pickle
+import warnings
+from collections.abc import Callable, Iterable
+from typing import Any, TypeVar, overload
+
+from . import _store
+from ._fingerprint import (
+    UnhashableArgument,
+    callable_name,
+    code_hash,
+    is_interactive,
+    signature_of,
+    value_hash,
+)
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+_MISS = object()
+
+
+def _disabled() -> bool:
+    return os.environ.get("NOREDO_DISABLE", "").strip().lower() in ("1", "true", "yes")
+
+
+class _Cache:
+    def __init__(self, func: Callable[..., Any], ignore: Iterable[str], directory: Any, name: str | None) -> None:
+        self.func = func
+        self.ignore = frozenset(ignore)
+        self.directory = directory
+        self.name = name or callable_name(func)
+        self.sig = signature_of(func)
+        self._code: str | None = None
+        unknown = self.ignore - set(self.sig.parameters) if self.sig else set()
+        if unknown:
+            raise ValueError(f"ignore names parameters {self.name} doesn't have: {', '.join(sorted(unknown))}")
+
+    def code_version(self) -> str:
+        if self._code is None or is_interactive():
+            self._code = code_hash(self.func)
+        return self._code
+
+    def args_key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
+        if self.sig is not None:
+            bound = self.sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            data: Any = {k: v for k, v in bound.arguments.items() if k not in self.ignore}
+        else:
+            data = (args, kwargs)
+        try:
+            return value_hash(data)
+        except UnhashableArgument as exc:
+            raise UnhashableArgument(
+                f"@freshcache on {self.name}: {exc}. Leave that argument out of the key with "
+                f"@freshcache(ignore=[...]) if it doesn't change the result."
+            ) from None
+
+    def key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, str]:
+        return self.code_version(), self.args_key(args, kwargs)
+
+    def load(self, key: tuple[str, str]) -> Any:
+        data = _store.cache_get(_store.connect(self.directory), self.name, *key)
+        if data is None:
+            return _MISS
+        try:
+            return pickle.loads(data)
+        except Exception:
+            return _MISS
+
+    def save(self, key: tuple[str, str], value: Any) -> None:
+        try:
+            data = pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception as exc:
+            warnings.warn(f"@freshcache: {self.name} returned a value that can't be saved ({exc})", stacklevel=3)
+            return
+        _store.cache_put(_store.connect(self.directory), self.name, *key, data)
+
+    def clear(self, *, stale_only: bool = False) -> int:
+        keep = self.code_version() if stale_only else None
+        return _store.cache_clear(_store.connect(self.directory), self.name, keep_code=keep)
+
+
+@overload
+def freshcache(func: F) -> F: ...
+
+
+@overload
+def freshcache(
+    *, ignore: Iterable[str] = (), dir: str | os.PathLike[str] | None = None, name: str | None = None
+) -> Callable[[F], F]: ...
+
+
+def freshcache(
+    func: Callable[..., Any] | None = None,
+    *,
+    ignore: Iterable[str] = (),
+    dir: str | os.PathLike[str] | None = None,
+    name: str | None = None,
+) -> Any:
+    if func is None:
+        return lambda f: freshcache(f, ignore=ignore, dir=dir, name=name)
+
+    cache = _Cache(func, ignore, dir, name)
+
+    if inspect.iscoroutinefunction(func):
+
+        @functools.wraps(func)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            if _disabled():
+                return await func(*args, **kwargs)
+            key = cache.key(args, kwargs)
+            value = cache.load(key)
+            if value is _MISS:
+                value = await func(*args, **kwargs)
+                cache.save(key, value)
+            return value
+
+        wrapper: Any = async_wrapper
+    else:
+
+        @functools.wraps(func)
+        def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+            if _disabled():
+                return func(*args, **kwargs)
+            key = cache.key(args, kwargs)
+            value = cache.load(key)
+            if value is _MISS:
+                value = func(*args, **kwargs)
+                cache.save(key, value)
+            return value
+
+        wrapper = sync_wrapper
+
+    wrapper.cache_clear = cache.clear
+    wrapper.cache_key = cache.key
+    wrapper.cache_name = cache.name
+    wrapper.code_version = cache.code_version
+    wrapper.uncached = func
+    return wrapper
