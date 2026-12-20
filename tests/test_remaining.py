@@ -180,3 +180,30 @@ def test_status_cli_lists_jobs_and_failures(capsys):
     assert "ZeroDivisionError" in out
     assert main(["reset", "divide"]) == 0
     assert "Forgot 3 items." in capsys.readouterr().out
+
+
+def test_status_json_cli(capsys):
+    import json
+    from noredo import __version__, freshcache
+    from noredo.__main__ import main
+
+    @freshcache
+    def double(x):
+        return x * 2
+
+    assert double(3) == 6
+    remaining([1, 0, 2], key="json_job", quiet=True).run(lambda x: 1 / x, errors="skip")
+
+    assert main(["status", "--json"]) == 0
+    out = capsys.readouterr().out
+    data = json.loads(out)
+    assert data["version"] == __version__
+    assert "state" in data
+    assert len(data["jobs"]) == 1
+    assert data["jobs"][0]["key"] == "json_job"
+    assert data["jobs"][0]["done"] == 2
+    assert data["jobs"][0]["failed"] == 1
+    assert len(data["jobs"][0]["failures"]) == 1
+    assert len(data["cache"]) == 1
+    assert data["cache"][0]["results"] == 1
+    assert data["cache"][0]["code_versions"] == 1

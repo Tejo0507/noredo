@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import sys
 
 from . import __version__, _duration, _store
@@ -19,10 +20,40 @@ def _plural(n: int, word: str) -> str:
     return word if n == 1 else word + "s"
 
 
-def status(directory: str | None) -> int:
+def status(directory: str | None, *, as_json: bool = False) -> int:
     root = _store.home(directory)
     conn = _store.connect(directory)
     rows = _store.jobs(conn)
+    entries = _store.cache_summary(conn)
+    if as_json:
+        payload = {
+            "version": __version__,
+            "state": str(root),
+            "jobs": [
+                {
+                    "key": job,
+                    "done": done,
+                    "failed": failed,
+                    "last": dt.datetime.fromtimestamp(updated).isoformat(timespec="seconds"),
+                    "failures": [
+                        {"label": label, "attempts": attempts, "error": error}
+                        for label, attempts, error in _store.failures(conn, job)
+                    ],
+                }
+                for job, done, failed, updated in rows
+            ],
+            "cache": [
+                {
+                    "name": name,
+                    "results": count,
+                    "bytes": size or 0,
+                    "code_versions": versions,
+                }
+                for name, count, size, versions in entries
+            ],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
     print(f"noredo {__version__}, state in {root}\n")
     if rows:
         print("Jobs")
@@ -36,7 +67,6 @@ def status(directory: str | None) -> int:
                 print(f"      ... and {failed - 5:,} more")
     else:
         print("Jobs: none yet")
-    entries = _store.cache_summary(conn)
     print("\nCache" if entries else "\nCache: empty")
     for name, count, size, versions in entries:
         label = _plural(count, "result")
@@ -50,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", help="state folder (default: $NOREDO_DIR, else .noredo at the project root)")
     parser.add_argument("--version", action="version", version=f"noredo {__version__}")
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("status", help="show jobs, failures and cache size")
+    p_status = sub.add_parser("status", help="show jobs, failures and cache size")
+    p_status.add_argument("--json", action="store_true", dest="as_json", help="output status as JSON")
     p_reset = sub.add_parser("reset", help="forget a job's progress so it starts over")
     p_reset.add_argument("job", nargs="?", help="job key; omit with --all to reset every job")
     p_reset.add_argument("--all", action="store_true")
@@ -62,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd in (None, "status"):
-        return status(args.dir)
+        return status(args.dir, as_json=getattr(args, "as_json", False))
     if args.cmd == "reset":
         if not args.job and not args.all:
             parser.error("name a job, or pass --all")
