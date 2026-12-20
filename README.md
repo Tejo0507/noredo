@@ -1,7 +1,22 @@
+<div align="center">
+
 # noredo
 
 **Never redo work.** Python loops that pick up where they stopped after a crash, and a disk cache that
 knows when your code changed.
+
+[![PyPI](https://img.shields.io/pypi/v/noredo?style=flat-square&label=PyPI&color=3775A9)](https://pypi.org/project/noredo/)
+[![CI](https://img.shields.io/github/actions/workflow/status/Tejo0507/noredo/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Tejo0507/noredo/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%20to%203.14-3776AB?style=flat-square&logo=python&logoColor=white)](https://pypi.org/project/noredo/)
+[![Dependencies](https://img.shields.io/badge/dependencies-none-2ea44f?style=flat-square)](https://github.com/Tejo0507/noredo/blob/main/pyproject.toml)
+[![Downloads](https://img.shields.io/pepy/dt/noredo?style=flat-square&label=downloads)](https://pepy.tech/projects/noredo)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](https://github.com/Tejo0507/noredo/blob/main/LICENSE)
+
+[![A script crashes at item 4,000, reruns and continues from 4,000; a cached model call is recomputed only when its code changes](https://raw.githubusercontent.com/Tejo0507/noredo/main/docs/demo.gif)](https://github.com/Tejo0507/noredo/releases/download/v0.1.0/noredo-launch-film.mp4)
+
+[Watch with sound](https://github.com/Tejo0507/noredo/releases/download/v0.1.0/noredo-launch-film.mp4) · [Docs](#documentation) · [Contributing](https://github.com/Tejo0507/noredo/blob/main/CONTRIBUTING.md) · [Discussions](https://github.com/Tejo0507/noredo/discussions)
+
+</div>
 
 ```python
 from noredo import freshcache, remaining
@@ -108,6 +123,15 @@ someone else is never loaded. [Configuration and security](https://github.com/Te
 - [Command line](https://github.com/Tejo0507/noredo/blob/main/docs/command-line.md)
 - [Configuration](https://github.com/Tejo0507/noredo/blob/main/docs/configuration.md): where state lives, environment variables, signing key
 - [Questions and answers](https://github.com/Tejo0507/noredo/blob/main/docs/faq.md)
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](https://github.com/Tejo0507/noredo/blob/main/CONTRIBUTING.md),
+or pick up a [good first issue](https://github.com/Tejo0507/noredo/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
+If `@freshcache` missed a change it should have seen, or recomputed when it shouldn't have, please
+[open an issue](https://github.com/Tejo0507/noredo/issues/new/choose) with a small example.
+
+If noredo saved you a rerun, a star helps other people find it.
 
 ## License
 
