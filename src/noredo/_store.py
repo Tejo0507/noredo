@@ -184,6 +184,22 @@ def cache_clear(conn: sqlite3.Connection, name: str | None = None, *, keep_code:
     return n
 
 
+def cache_prune(conn: sqlite3.Connection, *, older_than: float | None = None, old_code: bool = True) -> int:
+    removed = 0
+    if old_code:
+        removed += conn.execute(
+            """DELETE FROM cache WHERE (name, code) NOT IN (
+                   SELECT name, code FROM (
+                       SELECT name, code, ROW_NUMBER() OVER (PARTITION BY name ORDER BY MAX(created) DESC) AS rank
+                       FROM cache GROUP BY name, code
+                   ) WHERE rank = 1
+               )"""
+        ).rowcount
+    if older_than is not None:
+        removed += conn.execute("DELETE FROM cache WHERE created < ?", (time.time() - older_than,)).rowcount
+    return removed
+
+
 def cache_summary(conn: sqlite3.Connection) -> list[tuple[str, int, int, int]]:
     return list(
         conn.execute(
