@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar, overload
 
-from . import _store
+from . import _signing, _store
 from ._fingerprint import (
     UnhashableArgument,
     callable_name,
@@ -80,8 +80,11 @@ class _Cache:
         return self.code_version(), self.args_key(args, kwargs)
 
     def load(self, key: tuple[str, str]) -> Any:
-        data = _store.cache_get(_store.connect(self.directory), self.name, *key)
-        if data is None:
+        row = _store.cache_get(_store.connect(self.directory), self.name, *key)
+        if row is None:
+            return _MISS
+        data, sig, _created = row
+        if not _signing.verify(sig, self.name, *key, data):
             return _MISS
         try:
             return pickle.loads(data)
@@ -94,7 +97,8 @@ class _Cache:
         except Exception as exc:
             warnings.warn(f"@freshcache: {self.name} returned a value that can't be saved ({exc})", stacklevel=3)
             return
-        _store.cache_put(_store.connect(self.directory), self.name, *key, data)
+        sig = _signing.sign(self.name, *key, data)
+        _store.cache_put(_store.connect(self.directory), self.name, *key, data, sig)
 
     def clear(self, *, stale_only: bool = False) -> int:
         keep = self.code_version() if stale_only else None

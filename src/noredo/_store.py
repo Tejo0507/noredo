@@ -49,7 +49,7 @@ def home(directory: str | os.PathLike[str] | None = None) -> Path:
     return root
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS cache (
     args     TEXT NOT NULL,
     value    BLOB NOT NULL,
     created  REAL NOT NULL,
+    sig      BLOB,
     PRIMARY KEY (name, code, args)
 );
 """
@@ -100,8 +101,15 @@ def _open(path: Path) -> sqlite3.Connection:
         )
     conn.executescript(_SCHEMA)
     if version < SCHEMA_VERSION:
+        _migrate(conn, version)
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     return conn
+
+
+def _migrate(conn: sqlite3.Connection, version: int) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(cache)")}
+    if "sig" not in columns:
+        conn.execute("ALTER TABLE cache ADD COLUMN sig BLOB")
 
 
 def close_all() -> None:
@@ -150,15 +158,19 @@ def reset(conn: sqlite3.Connection, job: str | None) -> int:
     return conn.execute("DELETE FROM items WHERE job=?", (job,)).rowcount
 
 
-def cache_get(conn: sqlite3.Connection, name: str, code: str, args: str) -> bytes | None:
-    row = conn.execute("SELECT value FROM cache WHERE name=? AND code=? AND args=?", (name, code, args)).fetchone()
-    return row[0] if row else None
+def cache_get(conn: sqlite3.Connection, name: str, code: str, args: str) -> tuple[bytes, bytes | None, float] | None:
+    row = conn.execute(
+        "SELECT value, sig, created FROM cache WHERE name=? AND code=? AND args=?", (name, code, args)
+    ).fetchone()
+    return (row[0], row[1], row[2]) if row else None
 
 
-def cache_put(conn: sqlite3.Connection, name: str, code: str, args: str, value: bytes) -> None:
+def cache_put(
+    conn: sqlite3.Connection, name: str, code: str, args: str, value: bytes, sig: bytes | None = None
+) -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO cache (name, code, args, value, created) VALUES (?, ?, ?, ?, ?)",
-        (name, code, args, value, time.time()),
+        "INSERT OR REPLACE INTO cache (name, code, args, value, created, sig) VALUES (?, ?, ?, ?, ?, ?)",
+        (name, code, args, value, time.time(), sig),
     )
 
 
