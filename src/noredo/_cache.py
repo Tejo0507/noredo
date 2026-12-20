@@ -5,6 +5,7 @@ import functools
 import inspect
 import os
 import pickle
+import sqlite3
 import time
 import warnings
 from collections.abc import Callable, Iterable
@@ -65,9 +66,12 @@ class _Cache:
         self._code_cell = cell
         return self._code
 
-    def args_key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
+    def args_key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> str | None:
         if self.sig is not None:
-            bound = self.sig.bind(*args, **kwargs)
+            try:
+                bound = self.sig.bind(*args, **kwargs)
+            except TypeError:
+                return None
             bound.apply_defaults()
             data: Any = {k: v for k, v in bound.arguments.items() if k not in self.ignore}
         else:
@@ -80,11 +84,18 @@ class _Cache:
                 f"@freshcache(ignore=[...]) if it doesn't change the result."
             ) from None
 
-    def key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, str]:
-        return self.code_version(), self.args_key(args, kwargs)
+    def key(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, str] | None:
+        args_key = self.args_key(args, kwargs)
+        if args_key is None:
+            return None
+        return self.code_version(), args_key
 
     def load(self, key: tuple[str, str]) -> Any:
-        row = _store.cache_get(_store.connect(self.directory), self.name, *key)
+        try:
+            row = _store.cache_get(_store.connect(self.directory), self.name, *key)
+        except sqlite3.Error as exc:
+            _store.warn_once("cache-read", f"couldn't read the cache ({exc}); computing results directly.")
+            return _MISS
         if row is None:
             return _MISS
         data, sig, created = row
@@ -104,7 +115,12 @@ class _Cache:
             warnings.warn(f"@freshcache: {self.name} returned a value that can't be saved ({exc})", stacklevel=3)
             return
         sig = _signing.sign(self.name, *key, data)
-        _store.cache_put(_store.connect(self.directory), self.name, *key, data, sig)
+        try:
+            _store.cache_put(_store.connect(self.directory), self.name, *key, data, sig)
+        except (sqlite3.Error, OverflowError, MemoryError) as exc:
+            _store.warn_once(
+                f"cache-write:{self.name}", f"couldn't save a result of {self.name} ({type(exc).__name__}: {exc})."
+            )
 
     def clear(self, *, stale_only: bool = False) -> int:
         keep = self.code_version() if stale_only else None
@@ -158,6 +174,8 @@ def _decorate(
             if _disabled():
                 return await func(*args, **kwargs)
             key = cache.key(args, kwargs)
+            if key is None:
+                return await func(*args, **kwargs)
             value = cache.load(key)
             if value is _MISS:
                 value = await func(*args, **kwargs)
@@ -172,6 +190,8 @@ def _decorate(
             if _disabled():
                 return func(*args, **kwargs)
             key = cache.key(args, kwargs)
+            if key is None:
+                return func(*args, **kwargs)
             value = cache.load(key)
             if value is _MISS:
                 value = func(*args, **kwargs)

@@ -79,9 +79,19 @@ def test_dict_items_with_different_key_order_are_the_same_item():
 
 
 def test_default_key_is_the_calling_function():
-    list(remaining([1, 2]))
-    assert list(remaining([1, 2])) == []
-    assert remaining([]).key == "test_remaining:test_default_key_is_the_calling_function"
+    results = []
+    for _ in range(2):
+        results.append(list(remaining([1, 2])))
+    assert results == [[1, 2], []]
+
+
+def test_each_call_site_in_a_function_gets_its_own_default_key():
+    first = remaining([1, 2])
+    second = remaining([1, 2])
+    assert first.key == "test_remaining:test_each_call_site_in_a_function_gets_its_own_default_key"
+    assert second.key == first.key + "#2"
+    list(first)
+    assert list(second) == [1, 2]
 
 
 def test_reset_starts_over():

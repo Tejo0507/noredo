@@ -5,6 +5,7 @@ import sqlite3
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 
 _local = threading.local()
@@ -88,14 +89,50 @@ def connect(directory: str | os.PathLike[str] | None = None) -> sqlite3.Connecti
     return conn
 
 
+_warned: set[str] = set()
+
+
+def warn_once(topic: str, message: str) -> None:
+    if topic in _warned:
+        return
+    _warned.add(topic)
+    warnings.warn(f"noredo: {message}", RuntimeWarning, stacklevel=3)
+
+
 def _open(path: Path) -> sqlite3.Connection:
+    try:
+        return _open_once(path)
+    except sqlite3.DatabaseError as exc:
+        if isinstance(exc, sqlite3.OperationalError):
+            raise
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        moved = path.with_name(f"{path.name}.corrupt-{stamp}")
+        for suffix in ("", "-wal", "-shm"):
+            part = Path(f"{path}{suffix}")
+            if part.exists():
+                os.replace(part, Path(f"{moved}{suffix}"))
+        warn_once(
+            f"corrupt:{path}",
+            f"{path} couldn't be read ({exc}). It was moved to {moved.name} and a fresh one was started.",
+        )
+        return _open_once(path)
+
+
+def _open_once(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
+    try:
+        return _prepare(conn, path)
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _prepare(conn: sqlite3.Connection, path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=60000")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
-        conn.close()
         raise RuntimeError(
             f"{path} was written by a newer version of noredo (schema {version}). Upgrade noredo to use it."
         )
@@ -119,6 +156,7 @@ def close_all() -> None:
     _local.pid = None
     _local.conns = {}
     _homes.clear()
+    _warned.clear()
 
 
 def done_items(conn: sqlite3.Connection, job: str) -> set[str]:
