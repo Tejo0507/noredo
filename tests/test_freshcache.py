@@ -68,7 +68,7 @@ def test_unhashable_argument_explains_the_fix():
         return 1
 
     with pytest.raises(UnhashableArgument, match="ignore"):
-        f(lambda: 1)
+        f(x for x in range(3))
 
 
 def test_path_argument_tracks_file_changes(tmp_path):
