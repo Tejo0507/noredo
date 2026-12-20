@@ -29,6 +29,8 @@ Cache
 
 Running `noredo` with no command does the same.
 
+Pass `--json` (`noredo status --json`) for machine-readable JSON output containing `version`, `state`, `jobs`, and `cache`.
+
 ## `noredo reset JOB`
 
 Forgets a job's progress, so the next run starts from the first item.
