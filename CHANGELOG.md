@@ -57,7 +57,7 @@ passed as arguments. They no longer do.
 ### Faster
 
 - On the machine it was measured on, recording an item is 6 to 10 times faster, reading a cached result more than 10
-  times, and importing noredo takes about a third of the time. [Numbers](https://github.com/Tejo0507/noredo/pull/23)
+  times, and importing noredo takes about half the time. [Numbers](https://github.com/Tejo0507/noredo/pull/23)
 
 ## 0.1.1
 
