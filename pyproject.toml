@@ -64,6 +64,7 @@ testpaths = ["tests"]
 source = ["noredo"]
 parallel = true
 patch = ["subprocess"]
+core = "ctrace"
 
 [tool.mypy]
 files = ["src/noredo", "tests/typed_usage.py"]
