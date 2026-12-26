@@ -6,7 +6,7 @@ import sys
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Generator, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar, cast, overload
 
 from . import _keys, _store
 from ._runner import MISSING, ErrorTypes, Options, Outcome, Recorder, Runner, Task, label
@@ -401,9 +401,35 @@ class remaining(Generic[T]):
             scan.finish()
             report.skipped = scan.skipped
 
+    @overload
     def amap(
         self,
-        fn: Callable[[T], Awaitable[R]] | Callable[[T], R],
+        fn: Callable[[T], Awaitable[R]],
+        *,
+        workers: int = ...,
+        retries: int = ...,
+        delay: float = ...,
+        errors: str = ...,
+        retry_on: ErrorTypes = ...,
+        rate: float | str | None = ...,
+    ) -> AsyncGenerator[tuple[T, R], None]: ...
+
+    @overload
+    def amap(
+        self,
+        fn: Callable[[T], R],
+        *,
+        workers: int = ...,
+        retries: int = ...,
+        delay: float = ...,
+        errors: str = ...,
+        retry_on: ErrorTypes = ...,
+        rate: float | str | None = ...,
+    ) -> AsyncGenerator[tuple[T, R], None]: ...
+
+    def amap(
+        self,
+        fn: Callable[[T], Any],
         *,
         workers: int = 1,
         retries: int = 0,
@@ -411,7 +437,7 @@ class remaining(Generic[T]):
         errors: str = "raise",
         retry_on: ErrorTypes = Exception,
         rate: float | str | None = None,
-    ) -> AsyncGenerator[tuple[T, R], None]:
+    ) -> AsyncGenerator[tuple[T, Any], None]:
         return self._amap(fn, Options(workers, retries, delay, errors, retry_on, rate))
 
     async def _amap(self, fn: Callable[[T], Any], options: Options) -> AsyncGenerator[tuple[T, Any], None]:
