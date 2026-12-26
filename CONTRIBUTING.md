@@ -6,6 +6,8 @@ Questions and early ideas go in [Discussions](https://github.com/Tejo0507/noredo
 bugs and agreed pieces of work. To take an issue, comment on it and it will be assigned to you. Issues labelled
 [`good first issue`](https://github.com/Tejo0507/noredo/labels/good%20first%20issue) are a good place to start.
 
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Set up
 
 ```text

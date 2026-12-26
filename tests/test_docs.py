@@ -9,7 +9,13 @@ import noredo
 from noredo.__main__ import _parser
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md"]
+PAGES = [
+    ROOT / "README.md",
+    *sorted((ROOT / "docs").glob("*.md")),
+    ROOT / "CONTRIBUTING.md",
+    ROOT / "SECURITY.md",
+    ROOT / "CODE_OF_CONDUCT.md",
+]
 OWN = "https://github.com/Tejo0507/noredo/blob/main/"
 
 pytestmark = pytest.mark.skipif(not (ROOT / "docs").exists(), reason="the docs aren't in the source archive")
