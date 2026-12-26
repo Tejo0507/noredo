@@ -16,8 +16,9 @@ R = TypeVar("R")
 
 PROJECT_MARKERS = (".git", ".hg", "pyproject.toml", "setup.cfg", "setup.py")
 FILE_NAME = "noredo.sqlite3"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 BUSY_SECONDS = 60.0
+KEPT_VERSIONS = 5
 
 _TABLES = (
     """CREATE TABLE IF NOT EXISTS items (
@@ -46,8 +47,20 @@ _TABLES = (
         sig      BLOB NOT NULL,
         PRIMARY KEY (job, item)
     )""",
+    """CREATE TABLE IF NOT EXISTS versions (
+        name     TEXT NOT NULL,
+        code     TEXT NOT NULL,
+        seen     REAL NOT NULL,
+        parts    TEXT NOT NULL,
+        PRIMARY KEY (name, code)
+    )""",
     "CREATE TABLE IF NOT EXISTS legacy_jobs (job TEXT NOT NULL PRIMARY KEY)",
 )
+
+
+class NewerState(RuntimeError):
+    pass
+
 
 _local = threading.local()
 _inherited: list[dict[Path, sqlite3.Connection]] = []
@@ -114,6 +127,10 @@ class _Connections:
     def __del__(self) -> None:
         with contextlib.suppress(Exception):
             self.close()
+
+
+def exists(root: Path) -> bool:
+    return (root / FILE_NAME).exists()
 
 
 def connect(directory: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
@@ -229,7 +246,7 @@ def _upgrade(conn: sqlite3.Connection, path: Path) -> None:
     with transaction(conn):
         version = _schema_version(conn)
         if version > SCHEMA_VERSION:
-            raise RuntimeError(
+            raise NewerState(
                 f"{path} was written by a newer version of noredo (schema {version}). Upgrade noredo to use it."
             )
         if version == SCHEMA_VERSION:
@@ -441,15 +458,23 @@ def cache_put(
 
 def cache_clear(conn: sqlite3.Connection, name: str | None = None, *, keep_code: str | None = None) -> int:
     if name is None:
+        conn.execute("DELETE FROM versions")
         n = conn.execute("DELETE FROM cache").rowcount
     elif keep_code is None:
+        conn.execute("DELETE FROM versions WHERE name=?", (name,))
         n = conn.execute("DELETE FROM cache WHERE name=?", (name,)).rowcount
     else:
         n = conn.execute("DELETE FROM cache WHERE name=? AND code<>?", (name, keep_code)).rowcount
     return n
 
 
-def cache_prune(conn: sqlite3.Connection, *, older_than: float | None = None, old_code: bool = True) -> int:
+def cache_prune(
+    conn: sqlite3.Connection,
+    *,
+    older_than: float | None = None,
+    old_code: bool = True,
+    max_bytes: float | None = None,
+) -> int:
     removed = 0
     if old_code:
         removed += conn.execute(
@@ -462,6 +487,16 @@ def cache_prune(conn: sqlite3.Connection, *, older_than: float | None = None, ol
         ).rowcount
     if older_than is not None:
         removed += conn.execute("DELETE FROM cache WHERE created < ?", (time.time() - older_than,)).rowcount
+    if max_bytes is not None:
+        removed += conn.execute(
+            """DELETE FROM cache WHERE rowid IN (
+                   SELECT id FROM (
+                       SELECT rowid AS id, SUM(LENGTH(value)) OVER (ORDER BY created DESC, rowid DESC) AS total
+                       FROM cache
+                   ) WHERE total > ?
+               )""",
+            (max_bytes,),
+        ).rowcount
     return removed
 
 
@@ -474,6 +509,53 @@ def cache_summary(conn: sqlite3.Connection) -> list[tuple[str, int, int, int]]:
     )
 
 
-def vacuum(conn: sqlite3.Connection) -> None:
-    conn.execute("VACUUM")
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+def cache_size(conn: sqlite3.Connection, name: str, code: str) -> tuple[int, int]:
+    row = conn.execute(
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(value)), 0) FROM cache WHERE name=? AND code=?", (name, code)
+    ).fetchone()
+    return row[0], row[1]
+
+
+def result_sizes(conn: sqlite3.Connection) -> dict[str, int]:
+    return dict(conn.execute("SELECT job, SUM(LENGTH(value)) FROM results GROUP BY job"))
+
+
+def version_seen(conn: sqlite3.Connection, name: str, code: str, parts: str) -> str | None:
+    newest = "SELECT code, seen, parts FROM versions WHERE name=? ORDER BY seen DESC LIMIT 1"
+    last = conn.execute(newest, (name,)).fetchone()
+    if last is not None and last[0] == code:
+        return None
+    with transaction(conn):
+        last = conn.execute(newest, (name,)).fetchone()
+        seen = time.time() if last is None else max(time.time(), last[1] + 0.001)
+        conn.execute(
+            "INSERT OR REPLACE INTO versions (name, code, seen, parts) VALUES (?, ?, ?, ?)", (name, code, seen, parts)
+        )
+        conn.execute(
+            """DELETE FROM versions WHERE name=? AND code NOT IN (
+                   SELECT code FROM versions WHERE name=? ORDER BY seen DESC LIMIT ?
+               )""",
+            (name, name, KEPT_VERSIONS),
+        )
+    return None if last is None or last[0] == code else str(last[2])
+
+
+def versions(conn: sqlite3.Connection) -> dict[str, list[tuple[float, str]]]:
+    found: dict[str, list[tuple[float, str]]] = {}
+    for name, seen, parts in conn.execute("SELECT name, seen, parts FROM versions ORDER BY name, seen DESC"):
+        found.setdefault(name, []).append((seen, parts))
+    return found
+
+
+def vacuum(conn: sqlite3.Connection, patience: float = 2.0) -> bool:
+    conn.execute(f"PRAGMA busy_timeout={int(patience * 1000)}")
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.OperationalError as exc:
+        if not _is_busy(exc):
+            raise
+        return False
+    finally:
+        conn.execute(f"PRAGMA busy_timeout={int(BUSY_SECONDS * 1000)}")
+    return True

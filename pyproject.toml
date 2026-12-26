@@ -54,7 +54,7 @@ include = ["src/noredo", "README.md", "LICENSE"]
 testpaths = ["tests"]
 
 [tool.mypy]
-files = ["src/noredo"]
+files = ["src/noredo", "tests/typed_usage.py"]
 python_version = "3.10"
 strict = true
 warn_unreachable = true

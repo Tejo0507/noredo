@@ -60,8 +60,8 @@ def code_version(func: Any, depends: Iterable[Any] = ()) -> CodeVersion:
     try:
         walker = _Walker()
         walker.obj(func)
-        for dep in depends:
-            walker.dependency(dep)
+        for index, dep in enumerate(depends):
+            walker.dependency(dep, index)
         return walker.result()
     finally:
         _ACTIVE.reset(token)
@@ -99,8 +99,8 @@ class _Walker:
         self.sources: set[str] = set()
 
     def result(self) -> CodeVersion:
-        total = hashlib.sha256(f"py{sys.version_info[0]}.{sys.version_info[1]}\0".encode())
-        total.update(self.h.digest())
+        self.parts["Python"] = f"{sys.version_info[0]}.{sys.version_info[1]}"
+        total = hashlib.sha256(self.h.digest())
         for label, digest in sorted(self.parts.items()):
             total.update(f"{label}={digest}\0".encode())
         return CodeVersion(total.hexdigest(), {label: digest[:16] for label, digest in self.parts.items()})
@@ -178,8 +178,8 @@ class _Walker:
         cache = getattr(v, "__noredo__", None)
         if cache is not None and cache.wrapper is v:
             self.w("freshcache")
-            for dep in cache.depends:
-                self.dependency(dep)
+            for index, dep in enumerate(cache.depends):
+                self.dependency(dep, index)
         elif isinstance(v, types.FunctionType):
             self.function(v)
         else:
@@ -203,7 +203,7 @@ class _Walker:
             for item in v:
                 self.obj(item, lookups, depth + 1)
 
-    def dependency(self, dep: Any) -> None:
+    def dependency(self, dep: Any, index: int) -> None:
         self.w("depends")
         if isinstance(dep, types.ModuleType):
             self.whole_module(dep)
@@ -215,7 +215,8 @@ class _Walker:
         elif isinstance(dep, str) and _IDENTIFIER.match(dep) and user_module_path(dep):
             self.source(dep)
         else:
-            self.obj(dep)
+            with self.part(f"depends[{index}]"):
+                self.obj(dep)
 
     def instance(self, v: Any, lookups: frozenset[str], depth: int) -> None:
         t = type(v)
