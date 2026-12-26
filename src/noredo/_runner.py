@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import os
 import queue
 import sqlite3
 import sys
@@ -9,7 +8,6 @@ import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
@@ -17,7 +15,6 @@ from . import _store
 
 if TYPE_CHECKING:
     import asyncio
-    from concurrent.futures import Future
 
 T = TypeVar("T")
 
@@ -81,8 +78,6 @@ class Recorder:
         self.root = root
         self.key = key
         self.lock = threading.Lock()
-        self.pid = os.getpid()
-        self.conn: sqlite3.Connection | None = None
 
     def done(self, task: Task[Any]) -> None:
         self._mark(task, "done", None)
@@ -93,18 +88,13 @@ class Recorder:
     def _mark(self, task: Task[Any], status: str, error: str | None) -> None:
         try:
             with self.lock:
-                _store.mark(self._connection(), self.key, task.fingerprint, status, error, label(task.item))
+                _store.mark(_store.connect_at(self.root), self.key, task.fingerprint, status, error, label(task.item))
         except (sqlite3.Error, OSError) as exc:
             _store.warn_once(
                 "mark",
                 f"couldn't save progress for {self.key!r} ({exc}). The loop keeps going, but a rerun may "
                 "repeat items finished from now on.",
             )
-
-    def _connection(self) -> sqlite3.Connection:
-        if self.conn is None or self.pid != os.getpid():
-            self.conn, self.pid = _store.connect_at(self.root), os.getpid()
-        return self.conn
 
 
 class Runner(Generic[T]):
@@ -114,6 +104,7 @@ class Runner(Generic[T]):
         self.options = options
         self.quiet = quiet
         self.stopping = threading.Event()
+        self.running: set[int] = set()
 
     def outcomes(self, tasks: Iterator[Task[T]]) -> Generator[Outcome[T], None, None]:
         return self._one_by_one(tasks) if self.options.workers == 1 else self._in_parallel(tasks)
@@ -137,7 +128,6 @@ class Runner(Generic[T]):
         from concurrent.futures import ThreadPoolExecutor
 
         ready: queue.SimpleQueue[Outcome[T]] = queue.SimpleQueue()
-        running: set[Future[Any]] = set()
         first_error: Exception | None = None
         waiting = 0
         exhausted = False
@@ -146,17 +136,15 @@ class Runner(Generic[T]):
             while True:
                 while not exhausted and first_error is None and waiting < self.options.workers * 2:
                     try:
-                        task = next(tasks, None)
+                        task = next(tasks)
+                    except StopIteration:
+                        exhausted = True
+                        break
                     except Exception as exc:
                         first_error = exc
                         break
-                    if task is None:
-                        exhausted = True
-                        break
-                    future = executor.submit(self._call, task.item)
-                    running.add(future)
+                    executor.submit(self._work, task, ready)
                     waiting += 1
-                    future.add_done_callback(partial(self._arrived, task, running, ready))
                 if not waiting:
                     break
                 outcome = _next(ready)
@@ -167,42 +155,42 @@ class Runner(Generic[T]):
                     first_error = outcome.error
                 yield outcome
         except BaseException as exc:
-            self._wind_down(running, asked=isinstance(exc, KeyboardInterrupt))
+            self.stopping.set()
+            executor.shutdown(wait=False, cancel_futures=True)
+            self._wait_for_running(asked=isinstance(exc, KeyboardInterrupt))
             raise
-        finally:
-            executor.shutdown(wait=not running, cancel_futures=True)
+        executor.shutdown(wait=True)
         if first_error is not None:
             raise first_error
 
-    def _arrived(
-        self,
-        task: Task[T],
-        running: set[Future[Any]],
-        ready: queue.SimpleQueue[Outcome[T]],
-        future: Future[Any],
-    ) -> None:
-        if not future.cancelled():
-            exc = future.exception()
-            if exc is None:
-                self.recorder.done(task)
-                ready.put(Outcome(task, future.result()))
-            elif isinstance(exc, Exception) and not isinstance(exc, NotRun):
-                self.recorder.failed(task, exc)
-                ready.put(Outcome(task, error=exc))
-            else:
-                ready.put(Outcome(task, fatal=exc))
-        running.discard(future)
+    def _work(self, task: Task[T], ready: queue.SimpleQueue[Outcome[T]]) -> None:
+        self.running.add(id(task))
+        try:
+            if not self.stopping.is_set():
+                ready.put(self._finished(task))
+        finally:
+            self.running.discard(id(task))
 
-    def _wind_down(self, running: set[Future[Any]], *, asked: bool) -> None:
-        self.stopping.set()
-        for future in list(running):
-            future.cancel()
-        if asked and running and not self.quiet:
+    def _finished(self, task: Task[T]) -> Outcome[T]:
+        try:
+            value = self._call(task.item)
+        except NotRun as exc:
+            return Outcome(task, fatal=exc)
+        except Exception as exc:
+            self.recorder.failed(task, exc)
+            return Outcome(task, error=exc)
+        except BaseException as exc:
+            return Outcome(task, fatal=exc)
+        self.recorder.done(task)
+        return Outcome(task, value)
+
+    def _wait_for_running(self, *, asked: bool) -> None:
+        if asked and self.running and not self.quiet:
             print(
-                f"noredo: finishing {len(running)} items already running, press Ctrl+C again to stop now",
+                f"noredo: finishing {len(self.running)} items already running, press Ctrl+C again to stop now",
                 file=sys.stderr,
             )
-        while running:
+        while self.running:
             time.sleep(0.02)
 
     def _call(self, item: T) -> Any:
