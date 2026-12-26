@@ -200,10 +200,11 @@ def interrupt():
 
 for n in range(int(sys.argv[1])):
     ran.clear()
-    threading.Thread(target=interrupt).start()
     try:
+        threading.Thread(target=interrupt).start()
         remaining(range(400), key=f"job{n}", quiet=True).run(work, workers=4)
-        time.sleep(0.05)
+        while True:
+            time.sleep(0.01)
     except KeyboardInterrupt:
         pass
     time.sleep(0.02)
