@@ -27,7 +27,9 @@ noredo has no runtime dependencies. The `dev` extra adds pytest, ruff and mypy.
 |---|---|
 | `src/noredo/_loop.py` | `remaining()`, `.run()`, `.arun()` and `RunReport` |
 | `src/noredo/_cache.py` | the `@freshcache` decorator |
-| `src/noredo/_fingerprint.py` | hashing arguments, items and code (this is where change detection lives) |
+| `src/noredo/_code.py` | following a function's code and everything it uses (this is where change detection lives) |
+| `src/noredo/_values.py` | hashing arguments and items by value |
+| `src/noredo/_origin.py` | telling your files from libraries, and finding modules and versions |
 | `src/noredo/_store.py` | the state folder, SQLite connections, schema and every query |
 | `src/noredo/_signing.py` | the per-user signing key |
 | `src/noredo/__main__.py` | the `noredo` command |

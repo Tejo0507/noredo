@@ -12,15 +12,9 @@ from collections.abc import Callable, Iterable
 from typing import Any, TypeVar, overload
 
 from . import _duration, _signing, _store
-from ._fingerprint import (
-    UnhashableArgument,
-    callable_name,
-    code_hash,
-    is_interactive,
-    notebook_cell,
-    signature_of,
-    value_hash,
-)
+from ._code import CodeVersion, code_version
+from ._origin import is_interactive, notebook_cell, qualified_name
+from ._values import UnhashableArgument, value_hash
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -29,6 +23,13 @@ _MISS = object()
 
 def _disabled() -> bool:
     return os.environ.get("NOREDO_DISABLE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _signature_of(func: Any) -> inspect.Signature | None:
+    try:
+        return inspect.signature(func)
+    except (TypeError, ValueError):
+        return None
 
 
 class _Cache:
@@ -48,21 +49,25 @@ class _Cache:
         self.ignore = frozenset(ignore)
         self.depends = tuple(depends)
         self.location = _store.Location(directory)
-        self.name = name or callable_name(func)
-        self.sig = signature_of(func)
-        self._code: str | None = None
+        self.name = name or qualified_name(func)
+        self.sig = _signature_of(func)
+        self.wrapper: Any = None
+        self._code: CodeVersion | None = None
         self._code_cell: int | None = None
         unknown = self.ignore - set(self.sig.parameters) if self.sig else set()
         if unknown:
             raise ValueError(f"ignore names parameters {self.name} doesn't have: {', '.join(sorted(unknown))}")
 
     def code_version(self) -> str:
+        return self.code().digest
+
+    def code(self) -> CodeVersion:
         if self._code is not None and not is_interactive():
             return self._code
         cell = notebook_cell()
         if self._code is not None and cell is not None and cell == self._code_cell:
             return self._code
-        self._code = code_hash(self.func, self.depends)
+        self._code = code_version(self.func, self.depends)
         self._code_cell = cell
         return self._code
 
@@ -201,6 +206,8 @@ def _decorate(
 
         wrapper = sync_wrapper
 
+    cache.wrapper = wrapper
+    wrapper.__noredo__ = cache
     wrapper.cache_clear = cache.clear
     wrapper.cache_key = cache.key
     wrapper.cache_name = cache.name

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from . import _store
-from ._fingerprint import UnhashableArgument, value_hash
+from ._values import UnhashableArgument, value_hash
 
 T = TypeVar("T")
 
@@ -71,6 +71,7 @@ class _Scan:
     def __init__(self, owner: remaining[Any]) -> None:
         self.owner = owner
         self.done = owner._done_set()
+        self.legacy = bool(self.done) and owner._is_legacy()
         self.fps = owner._fingerprints
         owner._fingerprints = None
         self.index = 0
@@ -81,7 +82,7 @@ class _Scan:
         fps, index = self.fps, self.index
         self.index += 1
         fp = fps[index] if fps is not None and index < len(fps) else self.owner._fp(item)
-        if fp in self.done:
+        if fp in self.done or (self.legacy and self.owner._fp(item, legacy=True) in self.done):
             self.skipped += 1
             return None
         if not self.announced:
@@ -124,9 +125,9 @@ class remaining(Generic[T]):
         self._done: set[str] | None = None
         self.skipped = 0
 
-    def _fp(self, item: T) -> str:
+    def _fp(self, item: T, *, legacy: bool = False) -> str:
         try:
-            return value_hash(self.id(item) if self.id is not None else item)[:32]
+            return value_hash(self.id(item) if self.id is not None else item, legacy=legacy)[:32]
         except UnhashableArgument as exc:
             raise UnhashableArgument(
                 f"remaining({self.key!r}): {exc}. Say what identifies each item with id=, "
@@ -137,6 +138,9 @@ class remaining(Generic[T]):
         if self._done is None:
             self._done = _store.query(self._location.path(), lambda conn: _store.done_items(conn, self.key))
         return self._done
+
+    def _is_legacy(self) -> bool:
+        return _store.query(self._location.path(), lambda conn: _store.is_legacy(conn, self.key))
 
     def _mark_done(self, fp: str, item: Any) -> None:
         self._mark(fp, "done", None, item)
@@ -166,7 +170,10 @@ class remaining(Generic[T]):
         if self._fingerprints is None:
             self._fingerprints = [self._fp(item) for item in items]
         done = self._done_set()
-        return sum(fp not in done for fp in self._fingerprints)
+        left = [item for item, fp in zip(items, self._fingerprints, strict=False) if fp not in done]
+        if left and done and self._is_legacy():
+            left = [item for item in left if self._fp(item, legacy=True) not in done]
+        return len(left)
 
     def __iter__(self) -> Generator[T, None, None]:
         items = self._sync_items()

@@ -52,7 +52,7 @@ def _main_file() -> str:
     file = getattr(main, "__file__", None)
     if not file:
         return ""
-    from ._fingerprint import is_user_file
+    from ._origin import is_user_file
 
     return os.path.abspath(file) if is_user_file(file) else ""
 
