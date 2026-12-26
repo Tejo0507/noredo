@@ -55,7 +55,7 @@ path = "src/noredo/__init__.py"
 packages = ["src/noredo"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/noredo", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
+include = ["/src/noredo", "/tests", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
