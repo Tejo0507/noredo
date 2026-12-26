@@ -4,7 +4,8 @@ import dataclasses
 import threading
 
 from noredo import _cache, freshcache, remaining
-from noredo._fingerprint import code_hash, value_hash
+from noredo._code import code_hash
+from noredo._values import value_hash
 
 
 def computed(proc) -> bool:
@@ -297,7 +298,7 @@ def test_callables_passed_as_arguments_are_keyed_by_their_code():
 def test_notebooks_hash_code_once_per_cell(monkeypatch):
     cell = {"n": 1}
     hashes = []
-    real = _cache.code_hash
+    real = _cache.code_version
 
     def counting(*args, **kwargs):
         hashes.append(1)
@@ -305,7 +306,7 @@ def test_notebooks_hash_code_once_per_cell(monkeypatch):
 
     monkeypatch.setattr(_cache, "is_interactive", lambda: True)
     monkeypatch.setattr(_cache, "notebook_cell", lambda: cell["n"])
-    monkeypatch.setattr(_cache, "code_hash", counting)
+    monkeypatch.setattr(_cache, "code_version", counting)
 
     @freshcache
     def f(x):

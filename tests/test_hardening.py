@@ -7,7 +7,7 @@ import warnings
 import pytest
 
 from noredo import _store, freshcache, remaining
-from noredo._fingerprint import UnhashableArgument
+from noredo._values import UnhashableArgument
 
 
 def test_corrupt_database_is_set_aside_and_replaced(tmp_path):

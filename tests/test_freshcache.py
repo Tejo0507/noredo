@@ -7,7 +7,7 @@ import time
 import pytest
 
 from noredo import freshcache
-from noredo._fingerprint import UnhashableArgument
+from noredo._values import UnhashableArgument
 
 
 def test_reuses_results_for_equal_arguments():
