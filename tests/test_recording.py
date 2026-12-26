@@ -185,6 +185,45 @@ def test_an_interrupt_while_waiting_lets_running_items_finish(monkeypatch, capsy
     assert "finishing" in capsys.readouterr().err
 
 
+INTERRUPTED_ANYWHERE = """
+import _thread, random, sys, threading, time
+from noredo import _store, remaining
+
+ran = []
+
+def work(item):
+    ran.append(item)
+
+def interrupt():
+    time.sleep(random.random() * 0.02)
+    _thread.interrupt_main()
+
+for n in range(int(sys.argv[1])):
+    ran.clear()
+    threading.Thread(target=interrupt).start()
+    try:
+        remaining(range(400), key=f"job{n}", quiet=True).run(work, workers=4)
+        time.sleep(0.05)
+    except KeyboardInterrupt:
+        pass
+    time.sleep(0.02)
+    recorded = len(_store.done_items(_store.connect(), f"job{n}"))
+    assert recorded == len(ran), (n, recorded, len(ran))
+print("ok")
+"""
+
+
+def test_an_interrupt_at_any_moment_never_loses_an_item_or_hangs():
+    proc = subprocess.run(
+        [sys.executable, "-c", INTERRUPTED_ANYWHERE, "40"],
+        env={**os.environ, "PYTHONPATH": SRC},
+        capture_output=True,
+        text=True,
+        timeout=100,
+    )
+    assert proc.stdout.strip() == "ok", proc.stderr
+
+
 TWO_LOOPS = """
 import sys
 from noredo import remaining
