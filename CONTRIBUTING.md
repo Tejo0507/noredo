@@ -25,14 +25,19 @@ noredo has no runtime dependencies. The `dev` extra adds pytest, ruff and mypy.
 
 | File | What it does |
 |---|---|
-| `src/noredo/_loop.py` | `remaining()`, `.run()`, `.arun()` and `RunReport` |
+| `src/noredo/_loop.py` | `remaining()`, `.run()`, `.map()`, their async versions and `RunReport` |
+| `src/noredo/_runner.py` | calling a function for each item: workers, processes, retries, rates, Ctrl+C and recording |
+| `src/noredo/_keys.py` | the name a loop gets when it has no `key=` |
 | `src/noredo/_cache.py` | the `@freshcache` decorator |
 | `src/noredo/_code.py` | following a function's code and everything it uses (this is where change detection lives) |
 | `src/noredo/_values.py` | hashing arguments and items by value |
 | `src/noredo/_origin.py` | telling your files from libraries, and finding modules and versions |
 | `src/noredo/_store.py` | the state folder, SQLite connections, schema and every query |
+| `src/noredo/_why.py` | describing what changed between two versions of a function's code |
 | `src/noredo/_signing.py` | the per-user signing key |
 | `src/noredo/__main__.py` | the `noredo` command |
+| `benchmarks/bench.py` | what noredo adds to each item and call |
+| `examples/` | small programs that the tests also run |
 
 ## Branches and commits
 
@@ -58,7 +63,11 @@ ruff format --check .
 mypy
 ```
 
-CI runs the same checks on Linux, Windows and macOS with Python 3.10 to 3.14, and builds the package.
+If you touched anything on the path of an item or a cached call, run `python benchmarks/bench.py` before and after, with
+nothing else running, and put both in the pull request.
+
+CI runs the same checks on Linux, Windows and macOS with Python 3.10 to 3.14, and installs the built package
+into an empty environment. Coverage has to stay above 85%.
 
 ## Code style
 

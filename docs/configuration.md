@@ -32,10 +32,10 @@ Deleting the `.noredo` folder resets everything: every job and the whole cache.
 
 ## Signed results
 
-Cached results are stored with pickle. Unpickling data from an untrusted source can run code, so noredo
+Cached results, and the results `.map()` keeps, are stored with pickle. Unpickling data from an untrusted source can run code, so noredo
 signs every result it saves and only loads results with a valid signature.
 
-The signing key is created the first time you use `@freshcache`, readable only by your user account:
+The signing key is created the first time a result is saved, readable only by your user account:
 
 | System | Key file |
 |---|---|
@@ -49,11 +49,18 @@ What this means in practice:
   missing and are recomputed.
 - Moving your project to another computer recomputes cached results, because the key is different. Job
   progress isn't signed and carries over.
-- To share one cache on purpose (a team drive, CI runners, several machines), set `NOREDO_KEY` to the same
-  secret everywhere. Treat it like a password: anyone who has it can make your program load their data.
+- To use one `.noredo` folder on several machines, for example by restoring it in CI, set `NOREDO_KEY` to the same
+  secret everywhere. Treat it like a password: anyone who has it can make your program load their data. Copy the folder
+  only while nothing is using it.
 
 If the key file can't be created, for example because the home folder is read-only, noredo warns and uses
 a key that lasts for that run only. Set `NOREDO_KEY` to fix that.
+
+## Network drives
+
+Keep the state folder on a local disk. noredo uses SQLite's write-ahead log, which
+[doesn't work over a network](https://www.sqlite.org/wal.html): two machines writing to one file on a shared drive can
+damage it. If your project lives on such a drive, point `NOREDO_DIR` at a local folder.
 
 ## Durability
 
@@ -65,13 +72,15 @@ Progress and results are written with SQLite in write-ahead-log mode:
 
 ## When things go wrong
 
-noredo never lets its own storage break your program:
+Problems with noredo's own storage don't break a program that's running:
 
-- If the state file is damaged, it's renamed to `noredo.sqlite3.corrupt-<time>`, a fresh one is started,
-  and you get a warning.
+- If the state file is damaged, it's renamed to `noredo.sqlite3.corrupt-<time>` and a fresh one is started. Job progress
+  that can still be read is copied over, and a warning says how much. Delete the renamed file when you don't need it.
+  A small `recovery.lock` file stays behind; it keeps two processes from repairing at once.
 - If the cache can't be read or written (disk full, read-only folder, a result too big to store), the
   function runs as if it weren't cached and you get one warning.
 - If progress can't be saved, the loop keeps going with a warning. A rerun may then repeat items finished
   after that point.
+- If a job's progress can't be read when it starts, `remaining()` raises an error instead of quietly starting over.
 - A state file written by a newer version of noredo is refused with a message asking you to upgrade, never
   misread.

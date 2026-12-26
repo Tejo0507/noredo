@@ -20,11 +20,11 @@ body:
     attributes:
       label: Which part?
       multiple: true
-      options: [remaining(), .run() / .arun(), "@freshcache", noredo command, Notebooks, Other]
+      options: [remaining(), .run() / .arun(), .map() / .amap(), "@freshcache", noredo command, Notebooks, Other]
   - type: input
     id: versions
     attributes:
       label: Versions
-      placeholder: noredo 0.1.0, Python 3.12, Windows 11
+      placeholder: noredo 0.2.0, Python 3.12, Windows 11
     validations:
       required: true

@@ -134,8 +134,7 @@ class Recorder:
         self._mark(task, "failed", _error_text(exc), None)
 
     def result(self, fingerprint: str) -> Any:
-        with self.lock:
-            row = _store.result_get(_store.connect_at(self.root), self.key, fingerprint)
+        row = _store.result_get(_store.connect_at(self.root), self.key, fingerprint)
         if row is None or not _signing.verify(row[1], "result", self.key, fingerprint, row[0]):
             return MISSING
         try:
