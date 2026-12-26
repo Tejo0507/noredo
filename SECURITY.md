@@ -13,16 +13,19 @@ you're credited, unless you'd rather not be.
 noredo stores cached results with pickle, and loading a pickle can run code. To make sure it only ever
 loads data it wrote itself for you:
 
-- Every cached result is signed with HMAC-SHA256 using a 32-byte key stored in your user configuration
+- Every cached result, and every result kept by `.map()`, is signed with HMAC-SHA256 using a 32-byte key stored in your user configuration
   folder, readable only by your account.
-- The signature covers the function's name, its code version, the arguments and the stored bytes, so
-  entries can't be swapped or edited.
+- The signature covers where a result belongs (the function, its code version and the arguments, or the job and the
+  item), when it was saved, and the stored bytes, so entries can't be swapped, edited or made to look newer.
 - A result without a valid signature is never unpickled. It's treated as missing and recomputed.
 - The state folder ignores itself in git, so it isn't committed by mistake.
-- Keys, tokens and passwords stored on objects are left out of fingerprints.
+- Values are never stored in fingerprints. Keys, tokens and passwords on objects you pass as arguments, and the history
+  behind `noredo why`, are hashed with your key, so a copied state folder can't be used to guess them.
+- `noredo status` escapes control characters in item labels and errors, so they can't control your terminal.
 
 ## What you are responsible for
 
+- **Results are signed, not encrypted.** Anyone who can read the state folder can read what your functions returned.
 - **`NOREDO_KEY` is a password.** If you set it to share a cache, anyone who knows it can write results
   your program will load. Keep it as secret as any other credential, and don't put it in code or in git.
 - **Your key file is yours.** Anyone who can read your user configuration folder can forge results for
