@@ -27,6 +27,8 @@ changes means the result is recomputed:
 - modules it imports by name with `importlib.import_module("plugins.fast")`
 - default argument values
 - the version of any library it calls
+- modules it imports inside its body: any change of code in them counts, not only the parts it uses
+- docstrings, and the annotations of classes, because programs can read both
 - the Python version (3.12 to 3.13, for example)
 
 These don't count:
@@ -46,6 +48,9 @@ Some inputs aren't code, so noredo can't know about them. Pass them as arguments
 - environment variables read inside the function, such as `os.environ["MODEL"]`
 - data fetched from a database or the web: use `ttl=` if it goes stale
 - global values changed while the program runs
+- what's inside an object that belongs to a library, such as the loaded weights of a model kept in a global. Its type,
+  its library's version and its simple settings count.
+- functions written in C or another compiled language, beyond their library's version
 
 ## Arguments
 
@@ -54,11 +59,12 @@ same call. Lists, dicts (in any key order), sets, tuples, dataclasses, NumPy arr
 picklable objects work.
 
 - **Paths to files:** a `pathlib.Path` argument covers the file's size and modification time, so editing
-  an input file recomputes.
+  an input file recomputes. A folder is compared by name only; put it in `depends=` to cover the files inside.
 - **Your own objects:** an instance of your own class carries that class's code, so editing one of its
   methods recomputes.
 - **Objects that can't be pickled** (an object holding a lock or a network session) are compared by their
-  attributes. Keys, tokens and passwords are left out.
+  attributes. Keys, tokens and passwords on them count, so two users' clients don't share results. Only a keyed hash
+  is stored, never the value.
 - **Functions and lambdas** passed as arguments are compared by their code.
 
 An argument noredo can't compare at all, such as a generator, raises an error that names it. Leave it out
@@ -73,7 +79,7 @@ with `ignore=` if it doesn't change the result.
 | Option | What it does |
 |---|---|
 | `ignore` | Names of arguments that don't change the result, such as a session, a logger or a progress callback. |
-| `depends` | Anything else the result relies on: modules (every function in them counts), files as `Path` objects, functions or values. |
+| `depends` | Anything else the result relies on: modules (every function in them counts), files or folders as `Path` objects (compared by content), functions or values. |
 | `ttl` | Recompute results older than this. Seconds, a `timedelta`, or text such as `"30m"`, `"12h"`, `"7d"`, `"2w"`. |
 | `dir` | Where to keep results for this function. See [Configuration](configuration.md). |
 | `name` | The name results are stored under. Defaults to `module.function`. Set it to keep results when you rename or move a function. |
@@ -114,6 +120,11 @@ class Translator:
         ...
 ```
 
+## Calls at the same time
+
+When several threads or async tasks ask for the same missing result, one computes it and the others wait for it. If it
+fails, the others try for themselves. Different processes don't wait for each other.
+
 ## What's returned
 
 Exceptions are never cached: a call that raises runs again next time.
@@ -131,11 +142,28 @@ Each decorated function has a few extras:
 |---|---|
 | `f.cache_clear()` | Delete every saved result of `f`. Returns how many were deleted. |
 | `f.cache_clear(stale_only=True)` | Delete results saved for older versions of `f`'s code and keep the current ones. |
+| `f.cache_info()` | Hits and misses in this process, and the number and size in bytes of the results saved for the current code. |
 | `f.uncached(...)` | Call the original function, skipping the cache. |
 | `f.cache_name` | The name results are stored under. |
 
 From a terminal, `noredo status` shows each function's results and size, and `noredo prune` frees the
 space held by old code versions. See [Command line](command-line.md).
+
+## Why was it recomputed?
+
+`noredo why` names what changed between the two newest versions of a function's code:
+
+```
+$ noredo why pipeline.embed
+pipeline.embed
+  computed again since 2026-12-27 10:12, because:
+    helpers.clean changed
+    openai went from 2.1.0 to 2.2.0
+```
+
+Programs that use Python's `logging` get the same message from the `noredo` logger, at level `INFO`, as it happens.
+
+It explains code changes only. A call with new arguments, or a result older than `ttl=`, is computed without a message.
 
 ## Switching it off
 
