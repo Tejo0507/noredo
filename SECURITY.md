@@ -5,8 +5,9 @@
 Please don't open a public issue for security problems.
 
 Report it privately through GitHub instead: open the repository's **Security** tab and choose **Report a
-vulnerability**. You'll get a reply within a week. If the report is confirmed, a fix is released and
-you're credited, unless you'd rather not be.
+vulnerability**. If you don't see that button, write to the address in the contact section of
+[tejosridhar.dev](https://www.tejosridhar.dev/#contact). You'll get a reply within a week. If the report is confirmed, a
+fix is released and you're credited, unless you'd rather not be.
 
 ## How noredo protects you
 
