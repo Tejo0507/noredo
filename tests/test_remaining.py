@@ -88,7 +88,7 @@ def test_default_key_is_the_calling_function():
 def test_each_call_site_in_a_function_gets_its_own_default_key():
     first = remaining([1, 2])
     second = remaining([1, 2])
-    assert first.key == "test_remaining:test_each_call_site_in_a_function_gets_its_own_default_key"
+    assert first.key == "noredo/tests/test_remaining:test_each_call_site_in_a_function_gets_its_own_default_key"
     assert second.key == first.key + "#2"
     list(first)
     assert list(second) == [1, 2]
