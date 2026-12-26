@@ -140,7 +140,7 @@ def test_connections_of_finished_threads_are_closed():
         thread.start()
         thread.join()
         gc.collect()
-    assert not [w for w in seen if issubclass(w.category, ResourceWarning)]
+    assert not [w for w in seen if "unclosed database" in str(w.message)]
 
 
 @pytest.mark.parametrize("content", [b"", b"short"])

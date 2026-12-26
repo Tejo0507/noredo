@@ -71,6 +71,12 @@ def code_hash(func: Any, depends: Iterable[Any] = ()) -> str:
     return code_version(func, depends).digest
 
 
+def code_text_hash(co: types.CodeType) -> str:
+    walker = _Walker()
+    walker.code(co)
+    return walker.h.hexdigest()
+
+
 def class_hash(c: type) -> str:
     if is_interactive():
         return code_hash(c)
