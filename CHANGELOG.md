@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 Results from a job can now be kept, change detection was rebuilt, and several ways to lose progress were closed.
 
