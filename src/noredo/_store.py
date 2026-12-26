@@ -16,7 +16,7 @@ R = TypeVar("R")
 
 PROJECT_MARKERS = (".git", ".hg", "pyproject.toml", "setup.cfg", "setup.py")
 FILE_NAME = "noredo.sqlite3"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 BUSY_SECONDS = 60.0
 
 _TABLES = (
@@ -38,6 +38,13 @@ _TABLES = (
         created  REAL NOT NULL,
         sig      BLOB,
         PRIMARY KEY (name, code, args)
+    )""",
+    """CREATE TABLE IF NOT EXISTS results (
+        job      TEXT NOT NULL,
+        item     TEXT NOT NULL,
+        value    BLOB NOT NULL,
+        sig      BLOB NOT NULL,
+        PRIMARY KEY (job, item)
     )""",
     "CREATE TABLE IF NOT EXISTS legacy_jobs (job TEXT NOT NULL PRIMARY KEY)",
 )
@@ -341,7 +348,38 @@ def is_legacy(conn: sqlite3.Connection, job: str) -> bool:
     return conn.execute("SELECT 1 FROM legacy_jobs WHERE job=?", (job,)).fetchone() is not None
 
 
-def mark(conn: sqlite3.Connection, job: str, item: str, status: str, error: str | None, label: str | None) -> None:
+def saved_items(conn: sqlite3.Connection, job: str) -> set[str]:
+    return {
+        row[0]
+        for row in conn.execute(
+            "SELECT item FROM items JOIN results USING (job, item) WHERE job=? AND status='done'", (job,)
+        )
+    }
+
+
+def result_get(conn: sqlite3.Connection, job: str, item: str) -> tuple[bytes, bytes] | None:
+    row = conn.execute("SELECT value, sig FROM results WHERE job=? AND item=?", (job, item)).fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def mark(
+    conn: sqlite3.Connection,
+    job: str,
+    item: str,
+    status: str,
+    error: str | None,
+    label: str | None,
+    result: tuple[bytes, bytes] | None = None,
+) -> None:
+    if result is None:
+        _mark(conn, job, item, status, error, label)
+        return
+    with transaction(conn):
+        conn.execute("INSERT OR REPLACE INTO results (job, item, value, sig) VALUES (?, ?, ?, ?)", (job, item, *result))
+        _mark(conn, job, item, status, error, label)
+
+
+def _mark(conn: sqlite3.Connection, job: str, item: str, status: str, error: str | None, label: str | None) -> None:
     conn.execute(
         """INSERT INTO items (job, item, status, attempts, error, label, updated) VALUES (?, ?, ?, 1, ?, ?, ?)
            ON CONFLICT(job, item) DO UPDATE SET status=excluded.status, attempts=attempts+1,
@@ -372,8 +410,10 @@ def reset(conn: sqlite3.Connection, job: str | None) -> int:
     with transaction(conn):
         if job is None:
             conn.execute("DELETE FROM legacy_jobs")
+            conn.execute("DELETE FROM results")
             return conn.execute("DELETE FROM items").rowcount
         conn.execute("DELETE FROM legacy_jobs WHERE job=?", (job,))
+        conn.execute("DELETE FROM results WHERE job=?", (job,))
         return conn.execute("DELETE FROM items WHERE job=?", (job,)).rowcount
 
 
