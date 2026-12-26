@@ -11,7 +11,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Tejo Sridhar M V S" }]
-keywords = ["resume", "checkpoint", "cache", "memoize", "batch", "scraping", "llm", "pipeline", "tqdm"]
+keywords = [
+    "resume", "checkpoint", "cache", "memoize", "disk-cache", "cache-invalidation", "batch", "retry", "rate-limit",
+    "scraping", "llm", "embeddings", "pipeline", "tqdm",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -24,7 +27,9 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Topic :: Software Development :: Libraries",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Recovery Tools",
     "Typing :: Typed",
 ]
 dependencies = []
@@ -33,6 +38,8 @@ dependencies = []
 Homepage = "https://github.com/Tejo0507/noredo"
 Documentation = "https://github.com/Tejo0507/noredo/tree/main/docs"
 Issues = "https://github.com/Tejo0507/noredo/issues"
+Source = "https://github.com/Tejo0507/noredo"
+Discussions = "https://github.com/Tejo0507/noredo/discussions"
 Changelog = "https://github.com/Tejo0507/noredo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
