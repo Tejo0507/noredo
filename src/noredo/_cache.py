@@ -47,7 +47,7 @@ class _Cache:
         self.func = func
         self.ignore = frozenset(ignore)
         self.depends = tuple(depends)
-        self.directory = directory
+        self.location = _store.Location(directory)
         self.name = name or callable_name(func)
         self.sig = signature_of(func)
         self._code: str | None = None
@@ -92,8 +92,8 @@ class _Cache:
 
     def load(self, key: tuple[str, str]) -> Any:
         try:
-            row = _store.cache_get(_store.connect(self.directory), self.name, *key)
-        except sqlite3.Error as exc:
+            row = _store.query(self.location.path(), lambda conn: _store.cache_get(conn, self.name, *key))
+        except (sqlite3.Error, OSError) as exc:
             _store.warn_once("cache-read", f"couldn't read the cache ({exc}); computing results directly.")
             return _MISS
         if row is None:
@@ -101,7 +101,7 @@ class _Cache:
         data, sig, created = row
         if self.ttl is not None and time.time() - created > self.ttl:
             return _MISS
-        if not _signing.verify(sig, self.name, *key, data):
+        if not _signing.verify(sig, self.name, *key, repr(created), data):
             return _MISS
         try:
             return pickle.loads(data)
@@ -114,17 +114,18 @@ class _Cache:
         except Exception as exc:
             warnings.warn(f"@freshcache: {self.name} returned a value that can't be saved ({exc})", stacklevel=3)
             return
-        sig = _signing.sign(self.name, *key, data)
+        created = time.time()
+        sig = _signing.sign(self.name, *key, repr(created), data)
         try:
-            _store.cache_put(_store.connect(self.directory), self.name, *key, data, sig)
-        except (sqlite3.Error, OverflowError, MemoryError) as exc:
+            _store.cache_put(_store.connect_at(self.location.path()), self.name, *key, data, sig, created)
+        except (sqlite3.Error, OSError, OverflowError, MemoryError) as exc:
             _store.warn_once(
                 f"cache-write:{self.name}", f"couldn't save a result of {self.name} ({type(exc).__name__}: {exc})."
             )
 
     def clear(self, *, stale_only: bool = False) -> int:
         keep = self.code_version() if stale_only else None
-        return _store.cache_clear(_store.connect(self.directory), self.name, keep_code=keep)
+        return _store.cache_clear(_store.connect_at(self.location.path()), self.name, keep_code=keep)
 
 
 @overload

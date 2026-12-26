@@ -118,6 +118,7 @@ class remaining(Generic[T]):
         self.key = key or _default_key(1)
         self.id = id
         self.dir = dir
+        self._location = _store.Location(dir)
         self.quiet = _quiet(quiet)
         self._fingerprints: list[str] | None = None
         self._done: set[str] | None = None
@@ -134,7 +135,7 @@ class remaining(Generic[T]):
 
     def _done_set(self) -> set[str]:
         if self._done is None:
-            self._done = _store.done_items(_store.connect(self.dir), self.key)
+            self._done = _store.query(self._location.path(), lambda conn: _store.done_items(conn, self.key))
         return self._done
 
     def _mark_done(self, fp: str, item: Any) -> None:
@@ -145,8 +146,8 @@ class remaining(Generic[T]):
 
     def _mark(self, fp: str, status: str, error: str | None, item: Any) -> None:
         try:
-            _store.mark(_store.connect(self.dir), self.key, fp, status, error, _label(item))
-        except sqlite3.Error as exc:
+            _store.mark(_store.connect_at(self._location.path()), self.key, fp, status, error, _label(item))
+        except (sqlite3.Error, OSError) as exc:
             _store.warn_once(
                 "mark",
                 f"couldn't save progress for {self.key!r} ({exc}). The loop keeps going, but a rerun may "
