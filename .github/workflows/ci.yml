@@ -16,8 +16,11 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -28,6 +31,7 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -35,21 +39,38 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
       - run: pip install -e ".[dev]"
-      - run: pytest -q --cov=noredo --cov-report=term-missing
+      - run: pytest -q --cov=noredo --cov-report=term-missing --cov-fail-under=85
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip install build twine
       - run: python -m build
       - run: twine check --strict dist/*
-      - run: pip install dist/*.whl && cd / && python -c "import noredo; print(noredo.__version__)"
+      - name: Install each archive into an empty environment and use it
+        run: |
+          for archive in dist/*.whl dist/*.tar.gz; do
+            rm -rf /tmp/clean && python -m venv /tmp/clean
+            /tmp/clean/bin/pip install -q "$PWD/$archive"
+            test "$(/tmp/clean/bin/pip list --format=freeze | grep -cv '^pip==')" = 1
+            (cd /tmp && /tmp/clean/bin/python -W error -c "import noredo; print(noredo.__version__)")
+            (cd /tmp && /tmp/clean/bin/noredo status)
+          done
+      - name: Check the wheel holds only the package
+        run: |
+          python -m zipfile -l dist/*.whl
+          ! python -m zipfile -l dist/*.whl | tail -n +2 | grep -Ev '^noredo(/|-[0-9])'

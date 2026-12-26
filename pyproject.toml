@@ -36,7 +36,7 @@ Issues = "https://github.com/Tejo0507/noredo/issues"
 Changelog = "https://github.com/Tejo0507/noredo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=6", "hypothesis>=6.100", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8", "pytest-cov>=6", "coverage>=7.10", "hypothesis>=6.100", "ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]
 noredo = "noredo.__main__:main"
@@ -48,10 +48,15 @@ path = "src/noredo/__init__.py"
 packages = ["src/noredo"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/noredo", "README.md", "LICENSE"]
+include = ["src/noredo", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["noredo"]
+parallel = true
+patch = ["subprocess"]
 
 [tool.mypy]
 files = ["src/noredo", "tests/typed_usage.py"]
@@ -72,3 +77,4 @@ ignore = ["S101", "B008"]
 "src/noredo/_cache.py" = ["S301"]
 "src/noredo/_runner.py" = ["S301"]
 "tests/*" = ["S"]
+"benchmarks/*" = ["S"]
