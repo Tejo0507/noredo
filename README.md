@@ -176,6 +176,7 @@ held by old code versions. [All commands](https://github.com/Tejo0507/noredo/blo
 - [`@freshcache`](https://github.com/Tejo0507/noredo/blob/main/docs/freshcache.md): what counts as a change, options, async functions, methods
 - [Command line](https://github.com/Tejo0507/noredo/blob/main/docs/command-line.md)
 - [Configuration](https://github.com/Tejo0507/noredo/blob/main/docs/configuration.md): where state lives, environment variables, signing key
+- [Recipes](https://github.com/Tejo0507/noredo/blob/main/docs/recipes.md): scraping, LLM batches, embeddings, files, databases, and moving from joblib
 - [Questions and answers](https://github.com/Tejo0507/noredo/blob/main/docs/faq.md), with fixes for common problems
 - [Examples](https://github.com/Tejo0507/noredo/tree/main/examples) you can run
 - [Roadmap](https://github.com/Tejo0507/noredo/blob/main/docs/roadmap.md) and [changelog](https://github.com/Tejo0507/noredo/blob/main/CHANGELOG.md)
