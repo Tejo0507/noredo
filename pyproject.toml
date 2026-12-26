@@ -70,4 +70,5 @@ ignore = ["S101", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/noredo/_cache.py" = ["S301"]
+"src/noredo/_runner.py" = ["S301"]
 "tests/*" = ["S"]
