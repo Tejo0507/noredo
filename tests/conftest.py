@@ -34,6 +34,9 @@ class Project:
         for pyc in (self.root / "__pycache__").glob(f"{path.stem}.*.pyc"):
             pyc.unlink()
 
+    def environment(self) -> dict[str, str]:
+        return {**os.environ, "PYTHONPATH": SRC, "PYTHONDONTWRITEBYTECODE": "1"}
+
     def run(
         self,
         script: str = "main.py",
@@ -43,7 +46,7 @@ class Project:
         cwd: Path | None = None,
         args: tuple[str, ...] = (),
     ):
-        full_env = {**os.environ, "PYTHONPATH": SRC, "PYTHONDONTWRITEBYTECODE": "1"}
+        full_env = self.environment()
         for name, value in (env or {}).items():
             if value is None:
                 full_env.pop(name, None)
