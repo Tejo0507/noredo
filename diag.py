@@ -20,6 +20,26 @@ def work(item):
 
 remaining(range(100), key="job").run(work, workers=3, retries=5, delay=60)
 """
+MAP = """
+import faulthandler, signal, sys, time
+faulthandler.register(signal.SIGUSR1, all_threads=True)
+from noredo import remaining
+
+def quick(item):
+    return item
+
+def work(item):
+    print("started", item, flush=True)
+    return item
+
+list(remaining(range(0, 6000, 2), key="job", quiet=True).map(quick, workers=3))
+total = 0
+while True:
+    for item, result in remaining(range(6000), key="job", quiet=True).map(work, workers=3):
+        total += result
+"""
+if mode.endswith("-map"):
+    mode, CHILD = mode.removesuffix("-map"), MAP
 START = "import coverage; coverage.process_startup()\n"
 
 
@@ -36,7 +56,7 @@ def once(n):
     p = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     for _ in range(3):
         p.stdout.readline()
-    time.sleep(random.choice([0, 0, random.random() * 0.01]))
+    time.sleep(random.choice([0, random.random() * 0.01, random.random() * 0.3]))
     p.send_signal(signal.SIGINT)
     try:
         out, err = p.communicate(timeout=12)
