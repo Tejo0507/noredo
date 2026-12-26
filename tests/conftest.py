@@ -13,6 +13,11 @@ from noredo import _signing, _store
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
+def environment_without_coverage() -> dict[str, str]:
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("COVERAGE_")}
+    return {**inherited, "PYTHONPATH": SRC}
+
+
 @pytest.fixture(autouse=True)
 def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setenv("NOREDO_DIR", str(tmp_path / "state"))

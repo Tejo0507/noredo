@@ -9,10 +9,9 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import environment_without_coverage
 
 from noredo import _duration, _store, remaining
-
-SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
 class NeedsTwo(Exception):
@@ -260,7 +259,7 @@ def test_a_second_ctrl_c_stops_without_waiting():
     began = time.monotonic()
     proc = subprocess.run(
         [sys.executable, "-c", TWICE],
-        env={**os.environ, "PYTHONPATH": SRC},
+        env=environment_without_coverage(),
         capture_output=True,
         text=True,
         timeout=60,
