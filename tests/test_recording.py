@@ -9,7 +9,7 @@ import threading
 import time
 
 import pytest
-from conftest import SRC
+from conftest import SRC, environment_without_coverage
 
 from noredo import _store, remaining
 
@@ -145,7 +145,7 @@ def test_ctrl_c_records_the_items_that_were_running():
     windows = sys.platform == "win32"
     proc = subprocess.Popen(
         [sys.executable, "-c", INTERRUPTED],
-        env={**os.environ, "PYTHONPATH": SRC},
+        env=environment_without_coverage(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -217,7 +217,7 @@ print("ok")
 def test_an_interrupt_at_any_moment_never_loses_an_item_or_hangs():
     proc = subprocess.run(
         [sys.executable, "-c", INTERRUPTED_ANYWHERE, "40"],
-        env={**os.environ, "PYTHONPATH": SRC},
+        env=environment_without_coverage(),
         capture_output=True,
         text=True,
         timeout=100,
