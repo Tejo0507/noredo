@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import os
@@ -8,6 +9,8 @@ import sys
 import threading
 import warnings
 from pathlib import Path
+
+KEY_BYTES = 32
 
 _lock = threading.Lock()
 _key: bytes | None = None
@@ -26,29 +29,41 @@ def config_dir() -> Path:
 
 
 def _load_or_create(path: Path) -> bytes:
-    try:
-        data = path.read_bytes()
-        if len(data) >= 32:
-            return data
-    except OSError:
-        pass
+    existing = _read(path)
+    if existing is not None:
+        return existing
     path.parent.mkdir(parents=True, exist_ok=True)
-    key = secrets.token_bytes(32)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, key)
-    finally:
-        os.close(fd)
-    try:
-        os.link(tmp, path)
-    except FileExistsError:
-        pass
-    except OSError:
-        os.replace(tmp, path)
+        with os.fdopen(fd, "wb") as file:
+            file.write(secrets.token_bytes(KEY_BYTES))
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(tmp, path)
+        except OSError:
+            if _read(path) is None:
+                os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
-    return path.read_bytes()
+    created = _read(path)
+    if created is None:
+        raise OSError("the key file can't be read back")
+    return created
+
+
+def _read(path: Path) -> bytes | None:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    if len(data) < KEY_BYTES:
+        return None
+    if os.name == "posix" and path.stat().st_mode & 0o077:
+        with contextlib.suppress(OSError):
+            path.chmod(0o600)
+    return data
 
 
 def key() -> bytes:
@@ -68,7 +83,7 @@ def key() -> bytes:
                     "be ignored by later runs. Set NOREDO_KEY to any secret string to fix this.",
                     stacklevel=4,
                 )
-                _key = secrets.token_bytes(32)
+                _key = secrets.token_bytes(KEY_BYTES)
                 _key_source = "memory"
         return _key
 
